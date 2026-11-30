@@ -22,9 +22,9 @@
 - 게임 메모리는 읽기만. 원본 기록기는 게임이 도는 그 PC에서, 사용자가 게임을 켠다고 말한 뒤 띄운다.
 - **화면 규칙(11-17)**: 모든 경기에서 같은 칸이 같은 순서로 보여야 한다. 데이터가 없으면 칸을 숨기지 말고 이유를 한 줄로. 화면을 고치면 `tests/browser/tabs_scroll.mjs`를 돌리고, 배포 뒤 공개 사이트를 실제 크기로 찍어 보여 준다.
 
-## PC 폴더 (`C:\Users\ssapo\genie-replays`)
+## 엔진 연구 PC 폴더 (`C:\Users\ssapo\genie-replays`)
 
-`aoe2-main`(main 작업 사본/worktree) · `aoe2-push`(연구 브랜치 사본) · `genie`(엔진 소스, 연구 패치 적용) · `runs`(실행·도구·결과, 기본 스위치 `runs\M6_envs.txt`, 기본 실행 파일 `runs\census_base.exe`) · `truth`(원본 메모리 기록, 기록기 `truthlog7.ps1`, `runs\truthlog8.ps1`) · `aoe2-data`(비공개 게임 데이터 사본) · `re-kit`(원본 코드 읽기 환경 재료) · `<경기번호>\`(리플).
+회사 PC의 이 폴더는 2026-11-30에 지웠다. 새 PC는 연구 브랜치 `research/genie/NEW_PC.md`대로 같은 구성을 다시 만든다(필요한 것은 연구 브랜치와 비공개 `ssapo/aoe2-data`에 모두 있음). 구성: `aoe2-main`(main 작업 사본/worktree) · `aoe2-push`(연구 브랜치 사본) · `genie`(엔진 소스, 연구 패치 적용) · `runs`(실행·도구·결과, 기본 스위치 `runs\M6_envs.txt`, 실행 파일은 그 PC에서 빌드) · `truth`(원본 메모리 기록 — 지웠음, 필요하면 기록기 `runs\truthlog8.ps1`로 다시 뜸) · `aoe2-data`(비공개 게임 데이터 사본) · `re-kit`(원본 코드 읽기 환경 재료) · `<경기번호>\`(리플).
 
 ## 검사
 
