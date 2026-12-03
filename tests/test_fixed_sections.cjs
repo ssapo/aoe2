@@ -76,7 +76,11 @@ test('empty parts say why in their own place',async()=>{
   const ctx=await loadSite();
   const html=m=>{ctx.__app.setReport({profile:{id:26260702,name:'ssapo'},matches:[m]});return ctx.__app.workspaceHtml(m);};
   const none=html(cases[0][1]);
-  assert.match(none,/리플을 받지 못해 분석이 없어요|분석하지 못했어요|분석 전이에요/);
+  // the reason is the collector's note when the row has one (e.g. 'unavailable': '공개 리플을 확보하지 못했습니다.'),
+  // else the site's own text — the row comes from the published data, so its status changes from run to run
+  const note=cases[0][1].analysis_note;
+  if(note)assert.ok(none.includes(note),`collector note "${note}" shown`);
+  else assert.match(none,/리플을 받지 못해 분석이 없어요|분석하지 못했어요|분석 전이에요/);
   const arena=html(cases[2][1]);
   // the Feudal tab of the Arena game: both sides made (almost) no army — the line may stay, the tab stays
   const feudal=arena.slice(arena.indexOf('data-age="2" aria-label'),arena.indexOf('data-age="3" aria-label'));
