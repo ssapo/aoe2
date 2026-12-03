@@ -15,7 +15,7 @@ def outdated(report):
     for row in report.get('matches', []) if isinstance(report, dict) else []:
         if not isinstance(row, dict) or row.get('analysis_status') != 'complete':
             continue
-        if not needs_upgrade(row.get('analysis')):
+        if not needs_upgrade(row.get('analysis'), row.get('id')):
             continue
         state = row.get('analysis_upgrade') or {}
         if state.get('revision') == ANALYSIS_REVISION and state.get('attempts', 0) >= 3:

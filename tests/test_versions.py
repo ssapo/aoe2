@@ -66,6 +66,12 @@ class VersionTests(unittest.TestCase):
                 self.assertTrue(collect.needs_upgrade(missing))
                 self.assertFalse(collect.needs_upgrade({'analysis_revision': r, 'engine_income': None}))
                 self.assertTrue(collect.needs_upgrade({'analysis_revision': r - 1}))
+                # the rows of that run, from before the flag existed, are listed by match id
+                listed = next(iter(collect.ANALYSED_WITHOUT_ENGINE))
+                self.assertTrue(collect.needs_upgrade({'analysis_revision': r, 'engine_income': None}, listed))
+                self.assertFalse(collect.needs_upgrade({'analysis_revision': r, 'engine_income': {'points': []}}, listed))
+                self.assertEqual(backlog.outdated({'matches': [{'id': listed, 'analysis_status': 'complete',
+                                                                'analysis': {'analysis_revision': r}}]}), 1)
                 self.assertEqual(backlog.outdated({'matches': [{'analysis_status': 'complete', 'analysis': missing}]}), 1)
             finally:
                 for k, v in saved.items():

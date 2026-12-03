@@ -499,12 +499,21 @@ def has_time():
         return True
 
 
-def needs_upgrade(analysis):
+# Matches analysed without the engine on 2026-12-03 (data commits 18b385a..eed96ce): the engine patch could not be
+# fetched from the private repo in those runs, before engine_missing existed. Redone like engine_missing rows.
+ANALYSED_WITHOUT_ENGINE = frozenset({
+    519037748, 519042792, 519563479, 519589256, 520024027, 520246833, 520469423, 520498309,
+    520499816, 520501827, 520653022, 520681080, 523231299, 524434500, 524510611, 524521506,
+    524854145, 525059241, 525062347, 525062979, 525064403, 525065977, 525069309, 525073326,
+    525074216, 525075483, 525079101, 525079729, 525083687, 525148463, 525151376})
+
+
+def needs_upgrade(analysis, match_id=None):
     """An analysis to redo: an older revision, or one made without the engine while this run has it."""
     analysis = analysis or {}
     if analysis.get('analysis_revision', 0) < ANALYSIS_REVISION:
         return True
-    if analysis.get('engine_missing'):
+    if analysis.get('engine_missing') or match_id in ANALYSED_WITHOUT_ENGINE and not analysis.get('engine_income'):
         from engine_income import engine_ready
         return engine_ready()
     return False
@@ -584,7 +593,7 @@ def main():
         if existing.get('analysis_status') == 'complete':
             # Keep analysis, but refresh finalized outcome and rating.
             row.update({k: existing[k] for k in ('analysis', 'analysis_status', 'attempts', 'analysis_upgrade') if k in existing})
-            if (budget or spare) and has_time() and needs_upgrade(existing.get('analysis')):
+            if (budget or spare) and has_time() and needs_upgrade(existing.get('analysis'), row['id']):
                 if upgrade_analysis(row, existing, match, own_id):
                     if spare:
                         spare -= 1
@@ -620,7 +629,7 @@ def main():
             break
         if row['id'] in listed or row.get('analysis_status') != 'complete':
             continue
-        if not needs_upgrade(row.get('analysis')):
+        if not needs_upgrade(row.get('analysis'), row['id']):
             continue
         if upgrade_analysis(row, row, {'id': row['id']}, own_id):
             if spare:
