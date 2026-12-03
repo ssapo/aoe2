@@ -260,11 +260,17 @@ def _switches(path):
     return env
 
 
+def engine_ready():
+    """Whether this run has the engine and its game data (the workflow's engine step succeeded)."""
+    binary, data = os.environ.get('AOE2_ENGINE_BIN'), os.environ.get('AOE2_ENGINE_DATA')
+    return bool(binary and data and Path(binary).is_file() and Path(data).is_file())
+
+
 def run_engine(recording):
     """The engine's stderr lines for the recording's bytes (.aoe2record), or None."""
-    binary, data = os.environ.get('AOE2_ENGINE_BIN'), os.environ.get('AOE2_ENGINE_DATA')
-    if not binary or not data or not Path(binary).is_file() or not Path(data).is_file():
+    if not engine_ready():
         return None
+    binary, data = os.environ['AOE2_ENGINE_BIN'], os.environ['AOE2_ENGINE_DATA']
     switches = Path(__file__).resolve().parent.parent / 'engine' / 'switches.env'
     from unit_kinds import dump_env
     env = dict(os.environ, **_switches(switches), GENIE_TRACE_RES='1', GENIE_TRACE_GAIN='1', GENIE_TRACE_GAIN_ANIMALS='1',
@@ -284,13 +290,18 @@ def run_engine(recording):
 ENGINE_BUILD = 188329
 
 
-def engine_lines(recording, match, own):
-    """The engine's output for a 1v1 recording of the engine's build, or None."""
+def engine_eligible(match, own):
+    """Whether the engine runs on this match: a 1v1, not restored, of the engine's game build."""
     opponents = [p for p in match.players if p.number != own.number]
     if len(opponents) != 1 or match.restored_at.total_seconds() > 0:
+        return False
+    return getattr(match, 'build_version', None) in (None, ENGINE_BUILD)  # the engine and its data mirror one build
+
+
+def engine_lines(recording, match, own):
+    """The engine's output for a 1v1 recording of the engine's build, or None."""
+    if not engine_eligible(match, own):
         return None
-    if getattr(match, 'build_version', None) not in (None, ENGINE_BUILD):
-        return None  # the engine and its data mirror one game build only
     return run_engine(recording) or None
 
 

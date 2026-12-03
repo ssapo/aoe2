@@ -7,7 +7,7 @@ reaches every stored match without anyone pressing "Run workflow".
 import json
 from pathlib import Path
 
-from collect import ANALYSIS_REVISION, ROOT
+from collect import ANALYSIS_REVISION, ROOT, needs_upgrade
 
 
 def outdated(report):
@@ -15,7 +15,7 @@ def outdated(report):
     for row in report.get('matches', []) if isinstance(report, dict) else []:
         if not isinstance(row, dict) or row.get('analysis_status') != 'complete':
             continue
-        if (row.get('analysis') or {}).get('analysis_revision', 0) >= ANALYSIS_REVISION:
+        if not needs_upgrade(row.get('analysis')):
             continue
         state = row.get('analysis_upgrade') or {}
         if state.get('revision') == ANALYSIS_REVISION and state.get('attempts', 0) >= 3:

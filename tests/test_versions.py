@@ -48,6 +48,42 @@ class VersionTests(unittest.TestCase):
             (root / 'profiles/6/report.json').write_text('not json', encoding='utf-8')
             self.assertEqual(backlog.backlog(root), 3)
 
+    def test_analysis_made_without_the_engine_is_redone_once_a_run_has_it(self):
+        # 12-03: the engine patch could not be fetched in one run, and 14 matches were analysed without it
+        r = collect.ANALYSIS_REVISION
+        missing = {'analysis_revision': r, 'engine_income': None, 'engine_missing': True}
+        with tempfile.TemporaryDirectory() as folder:
+            binary, data = Path(folder) / 'census', Path(folder) / 'game.dat'
+            binary.write_bytes(b''), data.write_bytes(b'')
+            saved = {k: engine_income.os.environ.get(k) for k in ('AOE2_ENGINE_BIN', 'AOE2_ENGINE_DATA')}
+            try:
+                for k in saved:
+                    engine_income.os.environ.pop(k, None)
+                self.assertFalse(engine_income.engine_ready())
+                self.assertFalse(collect.needs_upgrade(missing))  # no engine in this run either: nothing to gain
+                engine_income.os.environ.update(AOE2_ENGINE_BIN=str(binary), AOE2_ENGINE_DATA=str(data))
+                self.assertTrue(engine_income.engine_ready())
+                self.assertTrue(collect.needs_upgrade(missing))
+                self.assertFalse(collect.needs_upgrade({'analysis_revision': r, 'engine_income': None}))
+                self.assertTrue(collect.needs_upgrade({'analysis_revision': r - 1}))
+                self.assertEqual(backlog.outdated({'matches': [{'analysis_status': 'complete', 'analysis': missing}]}), 1)
+            finally:
+                for k, v in saved.items():
+                    if v is None:
+                        engine_income.os.environ.pop(k, None)
+                    else:
+                        engine_income.os.environ[k] = v
+
+    def test_engine_missing_is_marked_only_where_the_engine_would_have_run(self):
+        from types import SimpleNamespace as N
+        from datetime import timedelta
+        me, other, third = N(number=1), N(number=2), N(number=3)
+        match = lambda players, build=188329, restored=0: N(players=players, build_version=build, restored_at=timedelta(seconds=restored))
+        self.assertTrue(engine_income.engine_eligible(match([me, other]), me))
+        self.assertFalse(engine_income.engine_eligible(match([me, other, third]), me))
+        self.assertFalse(engine_income.engine_eligible(match([me, other], build=185872), me))
+        self.assertFalse(engine_income.engine_eligible(match([me, other], restored=30), me))
+
 
 if __name__ == '__main__':
     unittest.main()

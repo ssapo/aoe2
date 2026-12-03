@@ -60,10 +60,11 @@ jobs:
           AOE2_DATA_TOKEN: ${{ secrets.AOE2_DATA_TOKEN }}
         run: |
           if [ -z "$AOE2_DATA_TOKEN" ]; then echo "AOE2_DATA_TOKEN is not set: engine results are skipped"; exit 1; fi
-          # the engine research branch lives in the private repo ssapo/aoe2-data (moved there 2026-12-03)
-          git fetch --depth 1 "https://x-access-token:${AOE2_DATA_TOKEN}@github.com/ssapo/aoe2-data.git" research/genie-188329
-          echo "ENGINE_SOURCE_COMMIT=$(git rev-parse FETCH_HEAD)" >> "$GITHUB_ENV"
-          git show FETCH_HEAD:research/genie/sorted-lists-and-truth-trace.patch | tr -d '\r' > "$RUNNER_TEMP/engine.patch"
+          # the engine research branch lives in the private repo ssapo/aoe2-data (moved there 2026-12-03); cloned into
+          # its own folder because actions/checkout's auth header for this repo would replace the token on a fetch here
+          git clone --quiet --depth 1 --branch research/genie-188329 "https://x-access-token:${AOE2_DATA_TOKEN}@github.com/ssapo/aoe2-data.git" "$RUNNER_TEMP/research"
+          echo "ENGINE_SOURCE_COMMIT=$(git -C "$RUNNER_TEMP/research" rev-parse HEAD)" >> "$GITHUB_ENV"
+          tr -d '\r' < "$RUNNER_TEMP/research/research/genie/sorted-lists-and-truth-trace.patch" > "$RUNNER_TEMP/engine.patch"
           git clone https://github.com/librematch/genie.git "$RUNNER_TEMP/genie"
           cd "$RUNNER_TEMP/genie"
           git checkout 91d81be4
