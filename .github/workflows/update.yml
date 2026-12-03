@@ -56,8 +56,12 @@ jobs:
       - name: Engine source (genie + research patch)
         id: engine_source
         continue-on-error: true
+        env:
+          AOE2_DATA_TOKEN: ${{ secrets.AOE2_DATA_TOKEN }}
         run: |
-          git fetch --depth 1 origin research/genie-188329
+          if [ -z "$AOE2_DATA_TOKEN" ]; then echo "AOE2_DATA_TOKEN is not set: engine results are skipped"; exit 1; fi
+          # the engine research branch lives in the private repo ssapo/aoe2-data (moved there 2026-12-03)
+          git fetch --depth 1 "https://x-access-token:${AOE2_DATA_TOKEN}@github.com/ssapo/aoe2-data.git" research/genie-188329
           echo "ENGINE_SOURCE_COMMIT=$(git rev-parse FETCH_HEAD)" >> "$GITHUB_ENV"
           git show FETCH_HEAD:research/genie/sorted-lists-and-truth-trace.patch | tr -d '\r' > "$RUNNER_TEMP/engine.patch"
           git clone https://github.com/librematch/genie.git "$RUNNER_TEMP/genie"

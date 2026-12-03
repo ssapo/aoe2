@@ -1,6 +1,6 @@
 """Cumulative income per resource from the re-simulation engine.
 
-The engine (librematch/genie plus the research patch of branch research/genie-188329)
+The engine (librematch/genie plus the research patch of branch research/genie-188329 in the private repo ssapo/aoe2-data)
 replays the recording with the game's data and prints every player's stockpile after
 each update and, at each of the recording's checkpoints, the checkpoint words it
 computes beside the recorded ones. Income here is the sum of the stockpile's
