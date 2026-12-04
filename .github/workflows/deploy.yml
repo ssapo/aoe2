@@ -1,0 +1,44 @@
+name: Deploy site only
+# The fast path for screen changes (user 12-04: a deploy took 30-60 minutes behind the collection run).
+# Publishes the site folder as it is on main - code just pushed, data as last stored - with no collecting
+# and no analysis, so it takes a minute or two. New data still comes from "Collect matches & deploy",
+# which takes the newest main before it publishes, so it does not put older screens back.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'site/**'
+      - '!site/data/**'
+      - '.github/workflows/deploy.yml'
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: ssapo-aoe2-deploy-only
+  cancel-in-progress: true
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Record the site commit
+        # only the site commit changes: analysis revision, engine and build time stay those of the stored data
+        run: SITE_COMMIT="$(git rev-parse HEAD)" python3 scripts/site_version.py --site-only
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+          name: github-pages-fast-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Publish website
+        id: deployment
+        uses: actions/deploy-pages@v4
+        with:
+          artifact_name: github-pages-fast-${{ github.run_id }}-${{ github.run_attempt }}

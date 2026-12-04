@@ -17,7 +17,8 @@ def version(env=None):
     env = os.environ if env is None else env
     out = {'schema_version': 1, 'analysis_revision': ANALYSIS_REVISION,
            'built_at': datetime.now(timezone.utc).isoformat(timespec='seconds')}
-    site = env.get('GITHUB_SHA', '').strip()[:7]
+    # SITE_COMMIT: the commit really published, set after the workflow takes the newest main
+    site = (env.get('SITE_COMMIT') or env.get('GITHUB_SHA', '')).strip()[:7]
     if site:
         out['site_commit'] = site
     engine = engine_version(env)
@@ -26,10 +27,21 @@ def version(env=None):
     return out
 
 
-def main(path=None):
+def main(path=None, site_only=False):
+    """site_only (deploy.yml, the fast screen-only deploy): replace just the site commit and keep the rest,
+    which still describes the stored data."""
     path = Path(path or ROOT / 'site/data/version.json')
-    path.write_text(json.dumps(version(), ensure_ascii=False, indent=1) + '\n', encoding='utf-8')
+    out = version()
+    if site_only:
+        try:
+            kept = json.loads(path.read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            kept = None
+        if isinstance(kept, dict):
+            out = kept | ({'site_commit': out['site_commit']} if 'site_commit' in out else {})
+    path.write_text(json.dumps(out, ensure_ascii=False, indent=1) + '\n', encoding='utf-8')
 
 
 if __name__ == '__main__':
-    main()
+    import sys
+    main(site_only='--site-only' in sys.argv[1:])

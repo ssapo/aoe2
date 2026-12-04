@@ -11,7 +11,7 @@ on:
   push:
     branches: [main]
     paths:
-      - 'site/**'
+      # screen-only changes go out through deploy.yml in a minute or two; this run is for collecting and analysing
       - 'scripts/**'
       - 'engine/**'
       - 'config.json'
@@ -82,6 +82,12 @@ jobs:
         run: python scripts/player_index.py
       - name: Build ranked benchmarks
         run: python scripts/ranked_benchmarks.py
+      - name: Newest site code before publishing
+        # main can move while this job collects (a screen change already published by deploy.yml): publish that
+        # code with the new data, not the checkout from the start of the run
+        run: |
+          git pull --rebase --autostash origin main || { git rebase --abort 2>/dev/null || true; echo 'Could not take the newest main; publishing the checkout from the start of the run.'; }
+          echo "SITE_COMMIT=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
       - name: Record versions
         run: python scripts/site_version.py
       - name: Keep report history

@@ -123,6 +123,29 @@ class VersionTests(unittest.TestCase):
                     else:
                         engine_income.os.environ[k] = v
 
+    def test_fast_deploy_changes_only_the_site_commit_and_collection_publishes_the_newest_code(self):
+        # user 12-04: a screen change waited 30-60 minutes behind the collection run
+        import json, os, tempfile
+        from unittest.mock import patch
+        import site_version
+        root = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / 'version.json'
+            path.write_text(json.dumps({'schema_version': 1, 'analysis_revision': 7, 'built_at': 'then', 'site_commit': 'old', 'engine': {'name': 'R'}}), encoding='utf-8')
+            with patch.dict(os.environ, {'SITE_COMMIT': 'abcdef0123', 'GITHUB_SHA': 'ffffffffff'}):
+                site_version.main(path, site_only=True)
+            self.assertEqual(json.loads(path.read_text(encoding='utf-8')),
+                             {'schema_version': 1, 'analysis_revision': 7, 'built_at': 'then', 'site_commit': 'abcdef0', 'engine': {'name': 'R'}})
+        fast = (root / '.github/workflows/deploy.yml').read_text(encoding='utf-8')
+        self.assertIn("- 'site/**'", fast)
+        self.assertIn("- '!site/data/**'", fast)
+        for word in ('collect_profiles', 'engine_release', 'AOE2_DATA_TOKEN', 'contents: write'):  # nothing but publishing
+            self.assertNotIn(word, fast)
+        slow = (root / '.github/workflows/update.yml').read_text(encoding='utf-8')
+        pull, record, upload = (slow.index(s) for s in ('git pull --rebase --autostash origin main ||', 'python scripts/site_version.py', 'actions/upload-pages-artifact'))
+        self.assertLess(pull, record)
+        self.assertLess(record, upload)
+
     def test_backlog_is_counted_before_collecting_only_once_the_engine_is_ready(self):
         # 12-04: counted before the engine step, the matches analysed without the engine were missing from the
         # "before" number, so the run never saw progress and did not start the next one
