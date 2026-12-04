@@ -222,8 +222,6 @@
     // Units: what really came out (analysis.units_made, the engine's object lists up to the verified time) beside
     // the requests. A request is not a unit: refused, cancelled and still queued ones are in the recording too.
     const a=match?.analysis,made=a?.units_made&&Number.isFinite(a.units_made.until_seconds)&&a.units_made.own&&a.units_made.opponent?a.units_made:null;
-    const askedUntil=metrics=>{const out={};if(made)for(const e of metrics.full_timeline||[])if(e.kind==='QUEUE'&&e.seconds<=made.until_seconds&&e.amount>0)out[e.label]=(out[e.label]||0)+e.amount;return out;};
-    const asked=[askedUntil(mine),askedUntil(theirs)];
     const madeWhy=()=>{
       const rev=Number(a?.analysis_revision)||0,build=Number(a?.game_build);
       if(!a)return '분석이 없는 경기예요.';
@@ -233,8 +231,8 @@
       return '이 경기는 엔진 재현이 원본과 맞는 구간이 없어요.';
     };
     const basis=()=>category==='unit_orders'
-      ?(made?`<b>실제</b>는 유닛이 정말 나온 수예요. 엔진이 원본과 똑같이 재현한 <b>${fmtTime(made.until_seconds)}</b>까지만 셌어요${Number.isFinite(a.duration_game_seconds)?`(경기 ${fmtTime(a.duration_game_seconds)})`:''}. <b>요청</b>은 누른 수라, 자원이 모자라 거절됐거나 취소한 것도 들어 있어요.`
-        :`<b>실제로 나온 수는 세지 못했어요.</b> ${esc(madeWhy())} 아래 <b>요청</b>은 누른 수라, 자원이 모자라 거절됐거나 취소한 것도 들어 있어 실제보다 많아요.`)
+      ?(made?`<b>${fmtTime(made.until_seconds)}</b>까지 나온 유닛 수예요${Number.isFinite(a.duration_game_seconds)?`(경기 ${fmtTime(a.duration_game_seconds)})`:''}. 엔진이 원본과 똑같이 재현한 구간만 셌어요.`
+        :`<b>요청</b> 수예요. 나온 수는 세지 못했어요. ${esc(madeWhy())} 요청은 누른 수라, 자원이 모자라 거절됐거나 취소한 것도 들어 있어요.`)
       :category==='building_orders'?'건설 명령을 내린 횟수예요. 완공됐는지, 취소·파괴됐는지는 리플에 없어요.'
       :'처음 누른 시각이에요. 연구가 끝난 시각이 아니고, 취소됐거나 자원이 모자라 거절됐을 수 있어요.';
     const renderProduction=()=>{
@@ -245,10 +243,10 @@
         .filter(k=>(category!=='research_orders'||!['Feudal Age','Castle Age','Imperial Age'].includes(k))&&`${k} ${label(k)}`.toLocaleLowerCase().includes(query))
         .sort((x,y)=>Math.min(mine[category]?.[x]?.first_seconds??Infinity,theirs[category]?.[x]?.first_seconds??Infinity)-Math.min(mine[category]?.[y]?.first_seconds??Infinity,theirs[category]?.[y]?.first_seconds??Infinity));
       const unitCell=(v,k,side)=>{
-        const real=made?made[side?'opponent':'own'][k]??0:null,until=made?asked[side][k]||0:null;
-        if(!v&&!real)return '<span class="no-record">—</span>';
-        const head=made?`<strong class="cell-value">실제 ${number(real)}</strong><small class="cell-meta">${fmtTime(made.until_seconds)}까지 요청 ${number(until)}${until>real?` · ${number(until-real)}개는 안 나옴`:''}</small>`:'<strong class="cell-value muted-value">실제 —</strong>';
-        return head+(v?`<small class="cell-meta">경기 전체 요청 ${number(v.requested_amount)} · 첫 요청 ${fmtTime(v.first_seconds)}</small>${v.unknown_amount_commands?'<small class="cell-meta">일부 수량 판독 불가</small>':''}`:'<small class="cell-meta">요청 기록 없음(승급 뒤 나온 유닛)</small>');
+        // one kind of number per table (user 12-04): what came out as a bare number, or a request labelled as a request
+        if(made){const real=made[side?'opponent':'own'][k]??0;return !v&&!real?'<span class="no-record">—</span>':`<strong class="cell-value">${number(real)}</strong>`;}
+        if(!v)return '<span class="no-record">—</span>';
+        return `<strong class="cell-value">요청 ${number(v.requested_amount)}</strong><small class="cell-meta">첫 요청 ${fmtTime(v.first_seconds)}</small>${v.unknown_amount_commands?'<small class="cell-meta">일부 수량 판독 불가</small>':''}`;
       };
       const cell=(v,k,side)=>{
         if(category==='unit_orders')return unitCell(v,k,side);
