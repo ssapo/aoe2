@@ -18,6 +18,45 @@ class VersionTests(unittest.TestCase):
         env = {'ENGINE_RESEARCH_COMMIT': '6780a04abcdef', 'ENGINE_PATCH_SHA': '26c6a1700ef167a8befe71b7'}
         self.assertEqual(engine_income.engine_version(env), {'research_commit': '6780a04', 'patch_sha256': '26c6a1700ef1'})
         self.assertEqual(engine_income.engine_version({'ENGINE_PATCH_SHA': 'abc'}), {'patch_sha256': 'abc'})
+        env.update(ENGINE_RELEASE='engine-643642b905fd', ENGINE_NAME='R65w')
+        self.assertEqual(engine_income.engine_version(env), {'release': 'engine-643642b905fd', 'name': 'R65w',
+                                                             'research_commit': '6780a04', 'patch_sha256': '26c6a1700ef1'})
+
+    def test_engine_release_is_used_only_when_it_matches_the_lock_and_the_format(self):
+        import engine_release
+        import hashlib
+        root = Path(__file__).resolve().parents[1]
+        tag = (root / 'engine/engine.lock').read_text(encoding='utf-8').strip()
+        self.assertRegex(tag, r'^engine-[0-9a-f]{12}$')
+        self.assertFalse((root / 'engine/switches.env').exists())  # the switches ship in the Release
+        for name in ('update.yml', 'engine-check.yml'):  # the site downloads the engine, it does not build it
+            text = (root / '.github/workflows' / name).read_text(encoding='utf-8')
+            self.assertIn('gh release download "$tag" --repo ssapo/aoe2-data', text)
+            self.assertNotIn('cargo', text)
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder)
+            data = folder / 'game.dat'
+            data.write_bytes(b'dat')
+            self.assertEqual(engine_release.check(folder, tag, data), (None, 'census is missing'))
+            (folder / 'census').write_bytes(b'program')
+            (folder / 'switches.env').write_bytes(b'GENIE_CORRECT=ids')
+            sha = lambda name: hashlib.sha256((folder / name).read_bytes()).hexdigest()
+            manifest = {'tag': tag, 'name': 'R65w', 'game_build': 188329, 'output_format': engine_income.ENGINE_OUTPUT_FORMAT,
+                        'census_sha256': sha('census'), 'switches_sha256': sha('switches.env'),
+                        'research_commit': '5782ce0abc', 'patch_sha256': '3610e4458c98ff'}
+            write = lambda **changed: (folder / 'manifest.json').write_text(json.dumps(dict(manifest, **changed)), encoding='utf-8')
+            write()
+            lines, reason = engine_release.check(folder, tag, data)
+            self.assertIsNone(reason)
+            self.assertIn(f'ENGINE_RELEASE={tag}', lines)
+            self.assertIn('ENGINE_NAME=R65w', lines)
+            self.assertIn(f'AOE2_ENGINE_SWITCHES={folder / "switches.env"}', lines)
+            write(output_format=engine_income.ENGINE_OUTPUT_FORMAT + 1)
+            self.assertIn('output format', engine_release.check(folder, tag, data)[1])
+            write(tag='engine-000000000000')
+            self.assertIn('engine.lock names', engine_release.check(folder, tag, data)[1])
+            write(census_sha256='0')
+            self.assertEqual(engine_release.check(folder, tag, data)[1], 'census does not match the manifest')
 
     def test_site_version(self):
         v = site_version.version({'GITHUB_SHA': 'e988460123', 'ENGINE_RESEARCH_COMMIT': '6780a04aa'})
@@ -53,15 +92,17 @@ class VersionTests(unittest.TestCase):
         r = collect.ANALYSIS_REVISION
         missing = {'analysis_revision': r, 'engine_income': None, 'engine_missing': True}
         with tempfile.TemporaryDirectory() as folder:
-            binary, data = Path(folder) / 'census', Path(folder) / 'game.dat'
-            binary.write_bytes(b''), data.write_bytes(b'')
-            saved = {k: engine_income.os.environ.get(k) for k in ('AOE2_ENGINE_BIN', 'AOE2_ENGINE_DATA')}
+            binary, switches, data = Path(folder) / 'census', Path(folder) / 'switches.env', Path(folder) / 'game.dat'
+            binary.write_bytes(b''), switches.write_bytes(b''), data.write_bytes(b'')
+            saved = {k: engine_income.os.environ.get(k) for k in ('AOE2_ENGINE_BIN', 'AOE2_ENGINE_SWITCHES', 'AOE2_ENGINE_DATA')}
             try:
                 for k in saved:
                     engine_income.os.environ.pop(k, None)
                 self.assertFalse(engine_income.engine_ready())
                 self.assertFalse(collect.needs_upgrade(missing))  # no engine in this run either: nothing to gain
                 engine_income.os.environ.update(AOE2_ENGINE_BIN=str(binary), AOE2_ENGINE_DATA=str(data))
+                self.assertFalse(engine_income.engine_ready())  # the Release's switches are part of the engine
+                engine_income.os.environ.update(AOE2_ENGINE_SWITCHES=str(switches))
                 self.assertTrue(engine_income.engine_ready())
                 self.assertTrue(collect.needs_upgrade(missing))
                 self.assertFalse(collect.needs_upgrade({'analysis_revision': r, 'engine_income': None}))
@@ -70,6 +111,8 @@ class VersionTests(unittest.TestCase):
                 listed = next(iter(collect.ANALYSED_WITHOUT_ENGINE))
                 self.assertTrue(collect.needs_upgrade({'analysis_revision': r, 'engine_income': None}, listed))
                 self.assertFalse(collect.needs_upgrade({'analysis_revision': r, 'engine_income': {'points': []}}, listed))
+                # 12-04: redone with the engine but no verified income came out: not redone again in every run
+                self.assertFalse(collect.needs_upgrade({'analysis_revision': r, 'engine_income': None, 'engine_ran': True}, listed))
                 self.assertEqual(backlog.outdated({'matches': [{'id': listed, 'analysis_status': 'complete',
                                                                 'analysis': {'analysis_revision': r}}]}), 1)
                 self.assertEqual(backlog.outdated({'matches': [{'analysis_status': 'complete', 'analysis': missing}]}), 1)
@@ -85,7 +128,7 @@ class VersionTests(unittest.TestCase):
         # "before" number, so the run never saw progress and did not start the next one
         text = (Path(__file__).resolve().parents[1] / '.github/workflows/update.yml').read_text(encoding='utf-8')
         engine, before, collect_step = (text.index(s) for s in (
-            'echo "AOE2_ENGINE_BIN=', 'echo "BACKLOG_BEFORE=', '- name: Collect public matches'))
+            'python scripts/engine_release.py', 'echo "BACKLOG_BEFORE=', '- name: Collect public matches'))
         self.assertLess(engine, before)
         self.assertLess(before, collect_step)
 

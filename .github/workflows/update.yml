@@ -51,48 +51,21 @@ jobs:
         run: |
           python -m unittest discover -s tests -v
           node --test tests/*.cjs
-      - name: Engine source (genie + research patch)
-        id: engine_source
+      - name: Engine release and private game data
+        # The engine is built and published by the private repo ssapo/aoe2-data (its Release workflow); this run only
+        # downloads the Release named in engine/engine.lock and runs it. Without it the run goes on without the engine.
         continue-on-error: true
         env:
           AOE2_DATA_TOKEN: ${{ secrets.AOE2_DATA_TOKEN }}
         run: |
-          if [ -z "$AOE2_DATA_TOKEN" ]; then echo "AOE2_DATA_TOKEN is not set: engine results are skipped"; exit 1; fi
-          # the engine research branch lives in the private repo ssapo/aoe2-data (moved there 2026-12-03); cloned into
-          # its own folder because actions/checkout's auth header for this repo would replace the token on a fetch here
-          git clone --quiet --depth 1 --branch research/genie-188329 "https://x-access-token:${AOE2_DATA_TOKEN}@github.com/ssapo/aoe2-data.git" "$RUNNER_TEMP/research"
-          echo "ENGINE_SOURCE_COMMIT=$(git -C "$RUNNER_TEMP/research" rev-parse HEAD)" >> "$GITHUB_ENV"
-          tr -d '\r' < "$RUNNER_TEMP/research/research/genie/sorted-lists-and-truth-trace.patch" > "$RUNNER_TEMP/engine.patch"
-          git clone https://github.com/librematch/genie.git "$RUNNER_TEMP/genie"
-          cd "$RUNNER_TEMP/genie"
-          git checkout 91d81be4
-          git apply "$RUNNER_TEMP/engine.patch"
-          echo "ENGINE_PATCH_SHA=$(sha256sum "$RUNNER_TEMP/engine.patch" | cut -d' ' -f1)" >> "$GITHUB_ENV"
-      - uses: actions/cache@v4
-        if: steps.engine_source.outcome == 'success'
-        with:
-          path: ${{ runner.temp }}/engine-bin
-          key: genie-bin-91d81be4-${{ env.ENGINE_PATCH_SHA }}
-      - name: Build engine and fetch private game data
-        if: steps.engine_source.outcome == 'success'
-        continue-on-error: true
-        env:
-          AOE2_DATA_TOKEN: ${{ secrets.AOE2_DATA_TOKEN }}
-        run: |
-          if [ -z "$AOE2_DATA_TOKEN" ]; then echo "AOE2_DATA_TOKEN is not set: engine results are skipped"; exit 1; fi
-          if [ ! -x "$RUNNER_TEMP/engine-bin/census" ]; then
-            rustup toolchain install stable --profile minimal
-            rustup default stable
-            (cd "$RUNNER_TEMP/genie" && cargo build --release -p genie-oracle --example census)
-            mkdir -p "$RUNNER_TEMP/engine-bin"
-            cp "$RUNNER_TEMP/genie/target/release/examples/census" "$RUNNER_TEMP/engine-bin/census"
-          fi
+          if [ -z "$AOE2_DATA_TOKEN" ]; then echo "::warning::AOE2_DATA_TOKEN is not set: engine results are skipped"; exit 1; fi
+          tag=$(tr -d '\r\n ' < engine/engine.lock)
+          GH_TOKEN="$AOE2_DATA_TOKEN" gh release download "$tag" --repo ssapo/aoe2-data --dir "$RUNNER_TEMP/engine"
+          chmod +x "$RUNNER_TEMP/engine/census"
+          # cloned into its own folder: actions/checkout's auth header for this repo would replace the token on a fetch here
           git clone --quiet --depth 1 "https://x-access-token:${AOE2_DATA_TOKEN}@github.com/ssapo/aoe2-data.git" "$RUNNER_TEMP/aoe2-data"
           echo "d0aefd92428e2215d6f4d9b1d544901e6f171e19183f9e0b88218de5153a337f  $RUNNER_TEMP/aoe2-data/188329/empires2_x2_p1.dat" | sha256sum --check --quiet
-          echo "AOE2_ENGINE_BIN=$RUNNER_TEMP/engine-bin/census" >> "$GITHUB_ENV"
-          echo "AOE2_ENGINE_DATA=$RUNNER_TEMP/aoe2-data/188329/empires2_x2_p1.dat" >> "$GITHUB_ENV"
-          # stamped on each engine result and in site/data/version.json (scripts/engine_income.engine_version)
-          echo "ENGINE_RESEARCH_COMMIT=$ENGINE_SOURCE_COMMIT" >> "$GITHUB_ENV"
+          python scripts/engine_release.py "$RUNNER_TEMP/engine" "$tag" "$RUNNER_TEMP/aoe2-data/188329/empires2_x2_p1.dat" >> "$GITHUB_ENV"
       - name: Outdated analyses before collecting
         # counted once the engine is ready (or known to be missing), like the count after collecting: analyses made
         # without the engine count as outdated only in a run that has it (collect.needs_upgrade)

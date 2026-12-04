@@ -354,8 +354,11 @@ def analyze_replay(raw, own_id):
         # the engine would have run on this match but this run had none (e.g. its source could not be fetched):
         # analysed again once a run has the engine (needs_upgrade), so the gap does not stay until the next revision
         engine_missing = engine_eligible(match, own) and not engine_ready()
+        # the engine ran on this match in this run, whether or not a verified income came out of it: without
+        # this mark a listed match with no income would be redone in every run (ANALYSED_WITHOUT_ENGINE)
+        engine_ran = engine_eligible(match, own) and engine_ready()
     except Exception:
-        engine_missing = False
+        engine_missing = engine_ran = False
     if map_view is not None:
         # Which units each command moved: engine object ids, inside the verified span only.
         try:
@@ -373,7 +376,7 @@ def analyze_replay(raw, own_id):
     return {
         'parser': 'mgz', 'analysis_revision': ANALYSIS_REVISION, 'duration_game_seconds': seconds(match.duration + match.restored_at),
         'civilization': own.civilization, 'random_civ': randoms.get(own.profile_id), 'map': match.map.name, 'map_view': map_view,
-        'metrics': own_metrics, 'opponents': opponents, 'state_curve': curve, 'housing': housed, 'engine_income': earned, **({'engine_missing': True} if engine_missing else {}), 'game_build': getattr(match, 'build_version', None),
+        'metrics': own_metrics, 'opponents': opponents, 'state_curve': curve, 'housing': housed, 'engine_income': earned, **({'engine_missing': True} if engine_missing else {}), **({'engine_ran': True} if engine_ran else {}), 'game_build': getattr(match, 'build_version', None),
         'insights': coaching(own_metrics, opponents, len(match.players)),
         'limitations': ['생산 지시량은 양수 amount의 합. 생산 완료·생존 수가 아니며 취소·자원 부족·인구 제한을 반영하지 않습니다. 건설·연구 명령도 실제 완료와 다를 수 있습니다.',
                         '시대 도달 시각은 시스템 알림이 있는 경우에만 표시합니다. 생산 지시량으로 실제 주민 수를 추정하지 않습니다.',
@@ -513,7 +516,7 @@ def needs_upgrade(analysis, match_id=None):
     analysis = analysis or {}
     if analysis.get('analysis_revision', 0) < ANALYSIS_REVISION:
         return True
-    if analysis.get('engine_missing') or match_id in ANALYSED_WITHOUT_ENGINE and not analysis.get('engine_income'):
+    if analysis.get('engine_missing') or match_id in ANALYSED_WITHOUT_ENGINE and not analysis.get('engine_income') and not analysis.get('engine_ran'):
         from engine_income import engine_ready
         return engine_ready()
     return False

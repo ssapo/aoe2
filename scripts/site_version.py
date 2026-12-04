@@ -1,8 +1,8 @@
 """Write site/data/version.json: which site code, analysis revision and engine made the published data.
 
 Run by the collection workflow before the report is kept. GITHUB_SHA is the site commit; the engine values
-come from the workflow's engine step (ENGINE_RESEARCH_COMMIT, ENGINE_PATCH_SHA) and are absent when the
-engine was not built in that run.
+come from the workflow's engine step (ENGINE_RELEASE, ENGINE_NAME, ENGINE_RESEARCH_COMMIT, ENGINE_PATCH_SHA:
+scripts/engine_release.py) and are absent when the run had no engine.
 """
 import json
 import os

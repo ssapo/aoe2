@@ -1,6 +1,7 @@
 """Cumulative income per resource from the re-simulation engine.
 
-The engine (librematch/genie plus the research patch of branch research/genie-188329 in the private repo ssapo/aoe2-data)
+The engine (librematch/genie plus the research patch of branch research/genie-188329 in the private repo ssapo/aoe2-data,
+built there and published as the Release named in engine/engine.lock)
 replays the recording with the game's data and prints every player's stockpile after
 each update and, at each of the recording's checkpoints, the checkpoint words it
 computes beside the recorded ones. Income here is the sum of the stockpile's
@@ -11,7 +12,7 @@ update net out.
 The curves are kept only up to the last checkpoint at which the engine's stockpile
 word still equals the recording's for both players ("verified"); past it the
 simulation has left the real game. Without the engine or its data (environment
-AOE2_ENGINE_BIN, AOE2_ENGINE_DATA) nothing is produced.
+AOE2_ENGINE_BIN, AOE2_ENGINE_SWITCHES, AOE2_ENGINE_DATA) nothing is produced.
 
 By source: an engine built from a patch that has GENIE_TRACE_GAIN also prints, about
 every 10 seconds, each player's cumulative gathered amounts by what they were gathered
@@ -241,12 +242,13 @@ def income(lines, own_number, opponent_number, offset=0.0):
 
 
 def engine_version(env=None):
-    """Which engine made the result: the research branch commit and the patch's sha256 (short), from the
-    collection workflow's environment; None outside it."""
+    """Which engine made the result: the Release (tag and name), the research branch commit and the patch's
+    sha256 (short), from the collection workflow's environment (scripts/engine_release.py); None outside it."""
     env = os.environ if env is None else env
     commit = env.get('ENGINE_RESEARCH_COMMIT', '').strip()[:7]
     patch = env.get('ENGINE_PATCH_SHA', '').strip()[:12]
-    version = {k: v for k, v in (('research_commit', commit), ('patch_sha256', patch)) if v}
+    release, name = env.get('ENGINE_RELEASE', '').strip(), env.get('ENGINE_NAME', '').strip()
+    version = {k: v for k, v in (('release', release), ('name', name), ('research_commit', commit), ('patch_sha256', patch)) if v}
     return version or None
 
 
@@ -261,9 +263,9 @@ def _switches(path):
 
 
 def engine_ready():
-    """Whether this run has the engine and its game data (the workflow's engine step succeeded)."""
-    binary, data = os.environ.get('AOE2_ENGINE_BIN'), os.environ.get('AOE2_ENGINE_DATA')
-    return bool(binary and data and Path(binary).is_file() and Path(data).is_file())
+    """Whether this run has the engine, its switches and its game data (the workflow's engine step succeeded)."""
+    paths = [os.environ.get(k) for k in ('AOE2_ENGINE_BIN', 'AOE2_ENGINE_SWITCHES', 'AOE2_ENGINE_DATA')]
+    return all(p and Path(p).is_file() for p in paths)
 
 
 def run_engine(recording):
@@ -271,7 +273,7 @@ def run_engine(recording):
     if not engine_ready():
         return None
     binary, data = os.environ['AOE2_ENGINE_BIN'], os.environ['AOE2_ENGINE_DATA']
-    switches = Path(__file__).resolve().parent.parent / 'engine' / 'switches.env'
+    switches = os.environ['AOE2_ENGINE_SWITCHES']  # shipped in the engine Release next to the program
     from unit_kinds import dump_env
     env = dict(os.environ, **_switches(switches), GENIE_TRACE_RES='1', GENIE_TRACE_GAIN='1', GENIE_TRACE_GAIN_ANIMALS='1',
                GENIE_PRINT_CHECKPOINTS='1', **dump_env())
@@ -288,6 +290,9 @@ def run_engine(recording):
 
 
 ENGINE_BUILD = 188329
+# The shape of the engine's trace lines this module reads. An engine Release carries its own number
+# (manifest.json output_format); when they differ the run goes on without the engine (scripts/engine_release.py).
+ENGINE_OUTPUT_FORMAT = 1
 
 
 def engine_eligible(match, own):
