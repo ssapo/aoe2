@@ -478,6 +478,49 @@ def civ_choices(rows, own_id, budget):
             row['civ_choice_tries'] = row.get('civ_choice_tries', 0) + 1
 
 
+def ranked_ratings(ids):
+    """Ranked 1v1 random-map rating now (leaderboard 3) for each profile id; None = no ranked record."""
+    ids = sorted({int(i) for i in ids})
+    url = 'https://aoe-api.worldsedgelink.com/community/leaderboard/getPersonalStat?'
+    url += urllib.parse.urlencode({'title': 'age2', 'profile_ids': json.dumps(ids, separators=(',', ':'))})
+    payload = json.loads(fetch(url, 10 * 1024 * 1024))
+    if payload.get('result', {}).get('code') != 0:
+        raise ValueError('랭크 기록 API 응답을 확인할 수 없습니다.')
+    solo = {g['id']: int(g['members'][0]['profile_id']) for g in payload.get('statGroups', []) if len(g.get('members', [])) == 1}
+    out = {i: None for i in ids}
+    for s in payload.get('leaderboardStats', []):
+        who = solo.get(s.get('statgroup_id'))
+        if s.get('leaderboard_id') == 3 and who in out and isinstance(s.get('rating'), int) and s['rating'] > 0:
+            out[who] = {'rating': s['rating'], 'games': (s.get('wins') or 0) + (s.get('losses') or 0)}
+    return out
+
+
+def ranked_1v1(rows, kept, checked_at):
+    """Each player's ranked rating beside the match, also for quick-play matches whose own rating is another
+    ladder (user 12-04). The API only has today's value, so it is looked up once, when the match is first
+    stored, and kept with the time it was read. A failed lookup leaves the field out for the next run."""
+    missing = []
+    for row in rows:
+        for p in row.get('players', []):
+            if 'ranked_1v1' in p:
+                continue
+            old = kept.get((row['id'], int(p['profile_id'])))
+            if old is not None:
+                p['ranked_1v1'] = old
+            else:
+                missing.append(p)
+    ids = sorted({int(p['profile_id']) for p in missing})
+    found = {}
+    try:
+        for start in range(0, len(ids), 100):
+            found.update(ranked_ratings(ids[start:start + 100]))
+    except Exception:
+        pass
+    for p in missing:
+        if int(p['profile_id']) in found:
+            p['ranked_1v1'] = (found[int(p['profile_id'])] or {'rating': None}) | {'checked_at': checked_at}
+
+
 def metadata(match, own_id, aliases):
     results = match.get('matchhistoryreportresults', [])
     own = next((p for p in results if int(p['profile_id']) == own_id), None)
@@ -590,6 +633,7 @@ def main():
     aliases = {p['profile_id']: p.get('alias', str(p['profile_id'])) for p in payload.get('profiles', [])}
     same_profile = (previous.get('profile') or {}).get('id') == own_id
     old = {m['id']: m for m in previous.get('matches', [])} if same_profile else {}
+    kept_ranked = {(m['id'], int(p['profile_id'])): p['ranked_1v1'] for m in old.values() for p in m.get('players', []) if 'ranked_1v1' in p}
     pending = sorted(payload['matchHistoryStats'], key=lambda m: m.get('startgametime', 0), reverse=True)
     budget = max(0, min(args.limit, 10))
     spare = max(0, min(args.upgrade_limit, 10))  # used only to bring outdated analyses up to date
@@ -658,6 +702,7 @@ def main():
     for row in old.values():
         # Also repairs kept rows that the API no longer lists.
         replay_civilizations(row)
+    ranked_1v1(old.values(), kept_ranked, checked_at)
     output = {
         'schema_version': 1, 'updated_at': now(), 'last_checked_at': checked_at, 'sync_error': None,
         'profile': {'id': own_id, 'insights_user_id': config.get('insights_user_id') if own_id == config.get('profile_id') else None, 'name': aliases.get(own_id, str(own_id))},

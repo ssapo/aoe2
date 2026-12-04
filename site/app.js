@@ -445,6 +445,16 @@
   const KIND_LABELS={rank:'랭크',quick:'빠대',event:'이벤트',custom:'일반',other:'기타'};
   function matchKind(m){const k=MATCH_KINDS[m.match_type_id];return k?{key:k[0],title:k[1]}:{key:'other',title:Number.isFinite(m.match_type_id)?`경기 종류 번호 ${m.match_type_id}`:'경기 종류 정보 없음'};}
   function kindBadge(m){const k=matchKind(m);return `<span class="kind-tag kind-${k.key}" title="${esc(k.title)}">${KIND_LABELS[k.key]}</span>`;}
+  // The opponent's ranked 1v1 rating, read when the match was stored (not at match time): shown for quick play too.
+  function rankedText(m,long) {
+    const others=(m.players||[]).filter(p=>!p.is_self);
+    if(others.length!==1)return '';
+    const r=others[0].ranked_1v1;
+    if(!r)return long?'상대 랭크 ELO는 아직 조회 전이에요':'랭크 ELO 조회 전';
+    if(!Number.isFinite(r.rating))return long?'상대는 랭크 1대1 기록이 없어요':'랭크 기록 없음';
+    const when=Date.parse(r.checked_at);
+    return long?`상대 랭크 1대1 ELO ${number(r.rating)} · ${number(r.games)}판${Number.isFinite(when)?` · ${date(when/1000).split(' ').slice(0,2).join(' ')} 조회`:''}`:`랭크 ELO ${number(r.rating)}`;
+  }
   function matchCivs(m){
     const own=m.analysis?.civilization||m.civilization;
     const opponents=m.analysis?.opponents||[];
@@ -462,7 +472,7 @@
       list.innerHTML=matches.slice(0,visible).map(m=>{
         const opponent=(m.players||[]).filter(p=>!p.is_self).map(p=>p.name).join(', ');
         const status=Object.hasOwn(labels,m.analysis_status)?m.analysis_status:'pending';
-        return `<button class="match" data-match="${Number(m.id)}" aria-label="${esc(m.map)} ${m.result==='win'?'승리':m.result==='loss'?'패배':'결과 미확인'} 경기 복기"><span class="result ${m.result==='loss'?'loss':m.result==='win'?'':'unknown'}">${m.result==='win'?'W':m.result==='loss'?'L':'?'}</span><span class="match-info"><h3>${kindBadge(m)}${esc(m.map)}${window.SSAPOHousing?.badge(m.analysis?.housing)||''}</h3>${matchCivs(m)}<span class="match-opponent">vs ${esc(opponent||'상대 정보 없음')} · ${esc(date(m.started_at))} <small class="match-id">#${Number(m.id)}</small></span></span><span class="match-right"><span class="rating" title="경기 전 → 경기 후">${number(m.rating_before)} → ${number(m.rating_after)}</span><span class="tag ${status}">${labels[status]}</span></span></button>`;
+        return `<button class="match" data-match="${Number(m.id)}" aria-label="${esc(m.map)} ${m.result==='win'?'승리':m.result==='loss'?'패배':'결과 미확인'} 경기 복기"><span class="result ${m.result==='loss'?'loss':m.result==='win'?'':'unknown'}">${m.result==='win'?'W':m.result==='loss'?'L':'?'}</span><span class="match-info"><h3>${kindBadge(m)}${esc(m.map)}${window.SSAPOHousing?.badge(m.analysis?.housing)||''}</h3>${matchCivs(m)}<span class="match-opponent">vs ${esc(opponent||'상대 정보 없음')}${rankedText(m)?` <span class="ranked-elo">${rankedText(m)}</span>`:''} · ${esc(date(m.started_at))} <small class="match-id">#${Number(m.id)}</small></span></span><span class="match-right"><span class="rating" title="경기 전 → 경기 후">${number(m.rating_before)} → ${number(m.rating_after)}</span><span class="tag ${status}">${labels[status]}</span></span></button>`;
       }).join('');
       list.querySelectorAll('[data-match]').forEach(b=>b.addEventListener('click',()=>openMatch(Number(b.dataset.match))));
     }
@@ -634,7 +644,7 @@
     const none=a?'':noAnalysis(m);
     const result=m.result==='win'?'승리':m.result==='loss'?'패배':'결과 미확인';
     const opponent=other?.name||(m.players||[]).filter(p=>!p.is_self).map(p=>p.name).join(', ')||'상대 정보 없음';
-    const header=`<header class="review-header"><div class="review-heading-row"><span class="outcome ${m.result==='loss'?'loss':''}">${result}</span><h2 id="review-title">${esc(m.map)}</h2></div>${matchCivs(m)}<p class="review-opponent">vs ${esc(opponent)}</p><div class="review-meta"><span>${esc(date(m.started_at))} · ${fmtTime(a?.duration_game_seconds)}</span><span class="review-rating">${number(m.rating_before)} → ${number(m.rating_after)}</span></div></header>`;
+    const header=`<header class="review-header"><div class="review-heading-row"><span class="outcome ${m.result==='loss'?'loss':''}">${result}</span><h2 id="review-title">${esc(m.map)}</h2></div>${matchCivs(m)}<p class="review-opponent">vs ${esc(opponent)}${rankedText(m,true)?` <span class="ranked-elo">${rankedText(m,true)}</span>`:''}</p><div class="review-meta"><span>${esc(date(m.started_at))} · ${fmtTime(a?.duration_game_seconds)}</span><span class="review-rating">${number(m.rating_before)} → ${number(m.rating_after)}</span></div></header>`;
     const links=`<footer class="review-footer"><a href="https://aoe.ms/replay/?gameId=${Number(m.id)}&amp;profileId=${Number(report.profile?.id||selectedProfile)}" target="_blank" rel="noopener noreferrer">리플 다운로드 ↗</a><a href="replay/?gameId=${Number(m.id)}&amp;profileId=${Number(report.profile?.id||selectedProfile)}" target="_blank" rel="noopener">엔진 재생 (PC)</a><a href="https://www.aoe2insights.com/match/${Number(m.id)}/" target="_blank" rel="noopener noreferrer">AoE2 Insights ↗</a><a href="https://aoe2.gg/matches/${Number(m.id)}?tab=insights" target="_blank" rel="noopener noreferrer">AoE2.GG ↗</a></footer>`;
     const ranked=a?window.SSAPORankedBenchmarks?.compare(m,selectedProfile,rankedData,window.SSAPOStateCurve):null;
     const R=window.SSAPORankedBenchmarks,H=window.SSAPOHousing;

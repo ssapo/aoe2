@@ -136,6 +136,29 @@ class CollectorTests(unittest.TestCase):
             saved=json.loads(path.read_text(encoding='utf-8'))['matches'][0]
             self.assertEqual([p['civilization'] for p in saved['players']],['Franks','Danes'])
 
+    def test_ranked_rating_is_read_once_per_stored_match_and_kept(self):
+        # user 12-04: the opponent's ranked rating also beside quick-play matches
+        payload={'result':{'code':0},'statGroups':[{'id':5,'members':[{'profile_id':111}]},{'id':6,'members':[{'profile_id':333}]},{'id':7,'members':[{'profile_id':111},{'profile_id':333}]}],
+                 'leaderboardStats':[{'statgroup_id':5,'leaderboard_id':3,'rating':1110,'wins':7,'losses':3},{'statgroup_id':5,'leaderboard_id':4,'rating':900,'wins':1,'losses':1},
+                                     {'statgroup_id':7,'leaderboard_id':3,'rating':2000,'wins':1,'losses':0},{'statgroup_id':6,'leaderboard_id':4,'rating':950,'wins':1,'losses':1}]}
+        asked=[]
+        def fake(url,limit=0):
+            asked.append(url);return json.dumps(payload).encode()
+        rows=[{'id':1,'players':[{'profile_id':111},{'profile_id':222}]},{'id':2,'players':[{'profile_id':333},{'profile_id':222,'ranked_1v1':{'rating':5}}]}]
+        kept={(1,222):{'rating':1087,'games':43,'checked_at':'old'}}
+        with patch.object(collect,'fetch',fake):
+            collect.ranked_1v1(rows,kept,'now')
+        self.assertEqual(len(asked),1)
+        self.assertIn('profile_ids=%5B111%2C333%5D',asked[0])
+        self.assertEqual(rows[0]['players'],[{'profile_id':111,'ranked_1v1':{'rating':1110,'games':10,'checked_at':'now'}},{'profile_id':222,'ranked_1v1':kept[(1,222)]}])
+        self.assertEqual(rows[1]['players'][0]['ranked_1v1'],{'rating':None,'checked_at':'now'})  # no ranked 1v1 record
+        self.assertEqual(rows[1]['players'][1]['ranked_1v1'],{'rating':5})
+        def broken(url,limit=0):raise OSError('down')
+        rows=[{'id':3,'players':[{'profile_id':444}]}]
+        with patch.object(collect,'fetch',broken):
+            collect.ranked_1v1(rows,{},'now')
+        self.assertEqual(rows,[{'id':3,'players':[{'profile_id':444}]}])  # left out: the next run asks again
+
     def test_first_run_accepts_null_profile(self):
         with tempfile.TemporaryDirectory() as folder:
             path=Path(folder)/'report.json'
