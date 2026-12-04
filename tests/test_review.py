@@ -145,4 +145,13 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual((c['verdict'],c['headline']),('ahead','내가 먼저 1개 · 상대가 먼저 0개'))
         self.assertEqual(c['rows'],['궁사 공격 1단계: 내가 3분 20초 먼저 (나 11:40 봉건 · 상대 15:00 봉건)','나만 누름: 혈통','상대만 누름: 근접 공격 1단계'])
 
+    def test_cards_carry_the_two_numbers_side_by_side(self):
+        # 12-04 (user): the boxes were busy; the screen shows my number and theirs in two columns
+        m=metrics([event(700,'Archer',12)],castle=1500)
+        o=metrics([],castle=1200)
+        cards={c['key']:c for c in comparisons(summarize(m,1700),summarize(o,1700),m,o)}
+        self.assertEqual((cards['age-2']['mine'],cards['age-2']['theirs']),('25:00','20:00'))
+        self.assertEqual((cards['early-military']['mine'],cards['early-military']['theirs']),('12','0'))
+        self.assertNotIn('mine',cards['age-3'])  # nothing to compare: the reason only
+
 if __name__=='__main__':unittest.main()

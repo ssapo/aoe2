@@ -484,11 +484,43 @@ details.timeline-history[open]>summary{margin-bottom:10px}
 .filter-groups{display:flex;flex-wrap:wrap;gap:4px 14px;justify-content:flex-end}.kind-tag{display:inline-block;font-size:10px;font-weight:600;border-radius:3px;padding:0 5px;margin-right:6px;vertical-align:1px;line-height:1.6}.kind-rank{background:#dfe9f5;color:#2f5680}.kind-event{background:#f5e6d3;color:#8a5a1f}.kind-quick{background:#e3f1e3;color:#2f6b3a}.kind-custom{background:#ececec;color:#5f655c}.kind-other{background:#f2f2f2;color:#888}
 
 /* comparison cards (review revision 3): one shared list instead of a column per player */
-.comparison-cards{display:grid;grid-template-columns:1fr 1fr;gap:10px 16px;align-items:stretch}
-.comparison-cards .signal-card{margin-bottom:0;min-width:0}
 .signal-card.negative{border-left-color:#b28855}
 .signal-card.none{background:#f8f9f6;border-left-color:#c9cfc2}
 .signal-card.none h4{font-weight:500;color:#66745d}
 .signal-card>p.comparison-insight{font-size:13px;line-height:1.65;color:#2f4630;margin:5px 0 6px}
 .comparison-rows{margin:4px 0 0;padding-left:16px;font-size:12px;line-height:1.7;color:#53604c}
-@media(max-width:700px){.comparison-cards{grid-template-columns:1fr}.signal-card>p.comparison-insight{font-size:12px}}
+
+/* production tab: what the numbers are, in the same place for every match */
+.production-basis{font-size:12px;line-height:1.65;color:#4f5c48;background:#f4f6f0;border-radius:6px;padding:8px 12px;margin:8px 0 10px}
+.production-basis b{color:#2f4630;font-weight:600}
+.muted-value{color:#89917f;font-weight:500}
+
+/* comparison rows (12-04, user: the eight boxes were busy): one quiet list, numbers in two columns, verdict as a chip */
+.comparison-cards{border:1px solid var(--border);border-radius:8px;background:#fff;overflow:hidden}
+.cmp-row{padding:12px 14px;border-top:1px solid #e6eadf}
+.cmp-row:first-child{border-top:0}
+.cmp-head{display:grid;grid-template-columns:minmax(92px,1.1fr) minmax(0,2fr) auto;align-items:center;gap:6px 14px}
+.cmp-head h4{margin:0;font-size:13px;font-weight:600;color:#253e2d}
+.cmp-values{display:grid;grid-template-columns:1fr 1fr;gap:10px;min-width:0}
+.cmp-value{font-size:15px;font-weight:500;color:#5d6a55;font-variant-numeric:tabular-nums;white-space:nowrap}
+.cmp-value small{font-size:10px;font-weight:500;color:#8a947f;margin-right:6px}
+.cmp-value.lead{color:#1f3a26;font-weight:700}
+.cmp-chip{justify-self:end;font-size:11px;font-weight:600;line-height:1.5;padding:2px 9px;border-radius:999px;background:#eef0ea;color:#59664f;text-align:right}
+.cmp-row.positive .cmp-chip{background:#e3efd9;color:#3d6a2c}
+.cmp-row.negative .cmp-chip{background:#f6e8d6;color:#8a5a1f}
+.cmp-row.none{background:#fafbf8}
+.cmp-row.none h4{color:#7b8672;font-weight:500}
+.cmp-row.none .cmp-chip{background:none;color:#7b8672;font-weight:500;padding:0}
+.cmp-insight{margin:7px 0 0;font-size:13px;line-height:1.65;color:#2f4630}
+.cmp-row details{margin-top:6px}
+.cmp-row summary{font-size:11px;color:#7a8670;cursor:pointer;width:max-content}
+.cmp-row details p{margin:6px 0 0;font-size:12px;line-height:1.7;color:#53604c}
+.cmp-row details .cmp-tip{color:#405539}
+@media(max-width:600px){
+  .cmp-row{padding:11px 10px}
+  .cmp-head{grid-template-columns:1fr auto}
+  .cmp-values{grid-column:1/-1;grid-row:2}
+  .cmp-value{font-size:14px}
+}
+.cmp-values,.cmp-value{text-align:left}
+.cmp-value{display:block;overflow:hidden;text-overflow:ellipsis}

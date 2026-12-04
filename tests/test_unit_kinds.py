@@ -80,3 +80,50 @@ class UnitKindsTests(TestCase):
         events = [{'seconds': 1.0, 'ids': (10,)}]
         self.assertIsNone(label(events, [], 1, 2, names=NAMES))
         self.assertEqual(events, [{'seconds': 1.0}])
+
+
+class MadeTests(TestCase):
+    """12-04 (user): the production tab showed requests; what came out is counted from the engine's lists."""
+
+    def setUp(self):
+        from unit_kinds import made
+        self.made = made
+        self.names = {**NAMES, 546: 'Light Cavalry', 70: 'House', 594: 'Sheep', 125: 'Monk'}
+
+    def run_made(self, lines, requested=None, upgrades=None):
+        return self.made(lines, 1, 2, requested or {1: {'Villager', 'Scout Cavalry'}, 2: {'Villager', 'Knight'}}, upgrades, names=self.names)
+
+    def test_counts_what_appeared_after_the_start_not_what_was_asked(self):
+        lines = [unit(5000, 1, 10, 83), unit(5000, 1, 11, 448), unit(5000, 2, 20, 83), unit(5000, 0, 5, 594),
+                 unit(10000, 1, 10, 259), unit(10000, 1, 11, 448), unit(10000, 1, 30, 83), unit(10000, 1, 31, 70),
+                 unit(10000, 2, 20, 83), unit(10000, 1, 5, 594), unit(10000, 2, 32, 38),
+                 unit(15000, 1, 10, 259), unit(15000, 1, 30, 118), unit(15000, 1, 33, 448), unit(15000, 2, 32, 38),
+                 unit(15000, 1, -7, 83), cp(15000, 1), cp(15000, 2),
+                 unit(20000, 1, 40, 83), cp(20000, 1, same=False), cp(20000, 2)]
+        out = self.run_made(lines)
+        # the starting units, the house, the sheep taken from gaia and the projectile are not units made;
+        # the villager of the list after the last matching checkpoint is not read
+        self.assertEqual(out['own'], {'Scout Cavalry': 1, 'Villager': 1})
+        self.assertEqual(out['opponent'], {'Knight': 1})
+        self.assertEqual((out['until_seconds'], out['step_seconds'], out['source']), (15.0, 5, 'engine_object_lists'))
+
+    def test_a_converted_unit_is_not_made_by_its_new_owner(self):
+        lines = [unit(5000, 1, 10, 83), unit(5000, 2, 20, 83), unit(10000, 2, 21, 38), unit(15000, 1, 21, 38),
+                 cp(15000, 1), cp(15000, 2)]
+        out = self.run_made(lines, {1: {'Knight'}, 2: {'Knight'}})
+        self.assertEqual((out['own'], out['opponent']), ({}, {'Knight': 1}))
+
+    def test_units_made_after_an_upgrade_count_under_the_name_they_were_asked_by(self):
+        lines = [unit(5000, 1, 10, 448), unit(5000, 2, 20, 83),
+                 unit(10000, 1, 10, 448), unit(10000, 1, 30, 448),
+                 unit(15000, 1, 10, 546), unit(15000, 1, 30, 546), unit(15000, 1, 31, 546),
+                 cp(15000, 1), cp(15000, 2)]
+        self.assertEqual(self.run_made(lines)['own'], {'Scout Cavalry': 2})
+        # nothing of the line alive at the upgrade: kept under the upgraded name, only when the player clicked it
+        lines = [unit(5000, 1, 10, 83), unit(5000, 2, 20, 83), unit(10000, 1, 31, 546), cp(10000, 1), cp(10000, 2)]
+        self.assertEqual(self.run_made(lines)['own'], {})
+        self.assertEqual(self.run_made(lines, upgrades={1: {'Light Cavalry'}})['own'], {'Light Cavalry': 1})
+
+    def test_nothing_without_a_verified_span(self):
+        lines = [unit(5000, 1, 10, 83), unit(10000, 1, 30, 83), cp(10000, 1, same=False), cp(10000, 2)]
+        self.assertIsNone(self.run_made(lines))

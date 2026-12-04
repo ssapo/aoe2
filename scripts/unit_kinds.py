@@ -134,3 +134,73 @@ def label(events, lines, own_number, opponent_number, offset=0.0, names=None):
             e['units_unknown'] = unknown
         done = True
     return round(until / 1000 + offset, 1) if done else None
+
+
+_UNIT_OWNER = re.compile(r'UNIT mark_ms=(\d+) player=(\d+) id=(-?\d+) master=(-?\d+)')
+
+
+def made(lines, own_number, opponent_number, requested, upgrades=None, offset=0.0, names=None):
+    """Units that really came out, per kind, counted from the engine's object lists.
+
+    A request in the recording is not a unit: the game also records requests it refuses (not enough
+    resources), ones cancelled later and ones still queued at the end. An object the engine lists is one
+    that exists. A unit counts as made by the player in whose list its id is first seen, when that is after
+    the first list (the start) and no list of any player, gaia included, had the id before: a herd animal
+    taken over or a converted unit is not made. Only lists up to the verified time are read (verified_ms).
+    A unit made and lost between two lists (5 seconds) is missed.
+
+    `requested` {player number: unit names the player asked for}; `upgrades` {player number: names of the
+    technologies the player clicked}. A unit is counted under the name it was requested by: after an upgrade
+    new units appear under the upgraded name (Scout Cavalry asked, Light Cavalry made), which is traced back
+    through the units seen changing type in the lists. An upgraded name that cannot be traced back (nothing of
+    its line was alive at the upgrade) is kept under its own name when the player clicked that upgrade; other
+    names nobody asked for (buildings, projectiles, remains) are left out.
+
+    Returns {'until_seconds', 'step_seconds', 'own': {name: count}, 'opponent': {...}} or None."""
+    names = object_names() if names is None else names
+    numbers = (own_number, opponent_number)
+    until = verified_ms(lines, numbers)
+    if not until:
+        return None
+    lists = {}
+    for line in lines:
+        if line.startswith('UNIT '):
+            m = _UNIT_OWNER.match(line)
+            if m and int(m.group(1)) <= until:
+                lists.setdefault(int(m.group(1)), []).append((int(m.group(2)), int(m.group(3)), int(m.group(4))))
+    marks = sorted(lists)
+    if len(marks) < 2:
+        return None
+    first, kind_of, parent = {}, {}, {}      # id -> (player, kind) when made; id -> last kind; upgraded kind -> kind before
+
+    def root(kind, wanted):
+        seen = set()
+        while kind not in wanted and kind in parent and kind not in seen:
+            seen.add(kind)
+            kind = parent[kind]
+        return kind
+
+    known = set()
+    for i, mark in enumerate(marks):
+        for player, id_, master in lists[mark]:
+            kind = kind_name(master, names)
+            if id_ not in known:
+                known.add(id_)
+                if i and id_ > 0 and player in numbers and kind:
+                    first[id_] = (player, kind)
+            before = kind_of.get(id_)
+            if kind and before and kind != before and kind not in parent and root(before, {kind}) != kind:
+                parent[kind] = before
+            if kind:
+                kind_of[id_] = kind
+    out = {number: {} for number in numbers}
+    for player, kind in first.values():
+        wanted = set(requested.get(player) or ())
+        name = root(kind, wanted)
+        if name not in wanted:
+            if kind not in set((upgrades or {}).get(player) or ()):
+                continue
+            name = kind
+        out[player][name] = out[player].get(name, 0) + 1
+    return {'source': 'engine_object_lists', 'until_seconds': round(marks[-1] / 1000 + offset, 1), 'step_seconds': STEP_MS // 1000,
+            'own': dict(sorted(out[own_number].items())), 'opponent': dict(sorted(out[opponent_number].items()))}

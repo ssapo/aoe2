@@ -130,7 +130,7 @@
     }).join('')+'</div>';
   }
   function renderProductionPanel() {
-    return `<div data-section="production"><div class="panel-toolbar"><div class="segments" role="group" aria-label="기록 종류"><button data-category="unit_orders" aria-pressed="true">유닛</button><button data-category="research_orders" aria-pressed="false">업그레이드</button><button data-category="building_orders" aria-pressed="false">건물</button></div></div><div class="search-row"><input id="production-search" type="search" aria-label="생산·연구 기록 검색" placeholder="이름 검색 · 한글 / 영문" autocomplete="off"><span id="production-count" class="toolbar-note" role="status"></span></div><div id="production-table"></div></div>`;
+    return `<div data-section="production"><div class="panel-toolbar"><div class="segments" role="group" aria-label="기록 종류"><button data-category="unit_orders" aria-pressed="true">유닛</button><button data-category="research_orders" aria-pressed="false">업그레이드</button><button data-category="building_orders" aria-pressed="false">건물</button></div></div><div class="search-row"><input id="production-search" type="search" aria-label="생산·연구 기록 검색" placeholder="이름 검색 · 한글 / 영문" autocomplete="off"><span id="production-count" class="toolbar-note" role="status"></span></div><p id="production-basis" class="production-basis"></p><div id="production-table"></div></div>`;
   }
   function timelineRows(events) {
     const rows=new Map();
@@ -219,19 +219,46 @@
     })));
     let category='unit_orders';
     const search=root.querySelector('#production-search');
+    // Units: what really came out (analysis.units_made, the engine's object lists up to the verified time) beside
+    // the requests. A request is not a unit: refused, cancelled and still queued ones are in the recording too.
+    const a=match?.analysis,made=a?.units_made&&Number.isFinite(a.units_made.until_seconds)&&a.units_made.own&&a.units_made.opponent?a.units_made:null;
+    const askedUntil=metrics=>{const out={};if(made)for(const e of metrics.full_timeline||[])if(e.kind==='QUEUE'&&e.seconds<=made.until_seconds&&e.amount>0)out[e.label]=(out[e.label]||0)+e.amount;return out;};
+    const asked=[askedUntil(mine),askedUntil(theirs)];
+    const madeWhy=()=>{
+      const rev=Number(a?.analysis_revision)||0,build=Number(a?.game_build);
+      if(!a)return '분석이 없는 경기예요.';
+      if(build&&build!==188329)return `게임 버전(빌드 ${build})이 달라 경기 재현을 하지 않았어요.`;
+      if(rev<46)return `예전 분석(개정 ${rev||'?'})이에요. 자동 수집에서 다시 분석되면 나와요.`;
+      if((a.opponents||[]).length!==1)return '1대1이 아닌 경기는 재현하지 않아요.';
+      return '이 경기는 엔진 재현이 원본과 맞는 구간이 없어요.';
+    };
+    const basis=()=>category==='unit_orders'
+      ?(made?`<b>실제</b>는 유닛이 정말 나온 수예요. 엔진이 원본과 똑같이 재현한 <b>${fmtTime(made.until_seconds)}</b>까지만 셌어요${Number.isFinite(a.duration_game_seconds)?`(경기 ${fmtTime(a.duration_game_seconds)})`:''}. <b>요청</b>은 누른 수라, 자원이 모자라 거절됐거나 취소한 것도 들어 있어요.`
+        :`<b>실제로 나온 수는 세지 못했어요.</b> ${esc(madeWhy())} 아래 <b>요청</b>은 누른 수라, 자원이 모자라 거절됐거나 취소한 것도 들어 있어 실제보다 많아요.`)
+      :category==='building_orders'?'건설 명령을 내린 횟수예요. 완공됐는지, 취소·파괴됐는지는 리플에 없어요.'
+      :'처음 누른 시각이에요. 연구가 끝난 시각이 아니고, 취소됐거나 자원이 모자라 거절됐을 수 있어요.';
     const renderProduction=()=>{
       const query=search.value.trim().toLocaleLowerCase();
-      const keys=[...new Set([...Object.keys(mine[category]||{}),...Object.keys(theirs[category]||{})])]
+      root.querySelector('#production-basis').innerHTML=basis();
+      const madeKeys=category==='unit_orders'&&made?[...Object.keys(made.own),...Object.keys(made.opponent)]:[];
+      const keys=[...new Set([...Object.keys(mine[category]||{}),...Object.keys(theirs[category]||{}),...madeKeys])]
         .filter(k=>(category!=='research_orders'||!['Feudal Age','Castle Age','Imperial Age'].includes(k))&&`${k} ${label(k)}`.toLocaleLowerCase().includes(query))
         .sort((x,y)=>Math.min(mine[category]?.[x]?.first_seconds??Infinity,theirs[category]?.[x]?.first_seconds??Infinity)-Math.min(mine[category]?.[y]?.first_seconds??Infinity,theirs[category]?.[y]?.first_seconds??Infinity));
-      const cell=v=>{
+      const unitCell=(v,k,side)=>{
+        const real=made?made[side?'opponent':'own'][k]??0:null,until=made?asked[side][k]||0:null;
+        if(!v&&!real)return '<span class="no-record">—</span>';
+        const head=made?`<strong class="cell-value">실제 ${number(real)}</strong><small class="cell-meta">${fmtTime(made.until_seconds)}까지 요청 ${number(until)}${until>real?` · ${number(until-real)}개는 안 나옴`:''}</small>`:'<strong class="cell-value muted-value">실제 —</strong>';
+        return head+(v?`<small class="cell-meta">경기 전체 요청 ${number(v.requested_amount)} · 첫 요청 ${fmtTime(v.first_seconds)}</small>${v.unknown_amount_commands?'<small class="cell-meta">일부 수량 판독 불가</small>':''}`:'<small class="cell-meta">요청 기록 없음(승급 뒤 나온 유닛)</small>');
+      };
+      const cell=(v,k,side)=>{
+        if(category==='unit_orders')return unitCell(v,k,side);
         if(!v)return '<span class="no-record">—</span>';
         const value=category==='unit_orders'?`요청 ${number(v.requested_amount)}`:category==='building_orders'?`${number(v.commands)}회`:fmtTime(v.first_seconds);
         const meta=category==='research_orders'?`${number(v.commands)}회 요청`:`첫 요청 ${fmtTime(v.first_seconds)}${category==='unit_orders'?' · '+number(v.commands)+'회':''}`;
         return `<strong class="cell-value">${value}</strong><small class="cell-meta">${meta}</small>${v.negative_amount?`<small class="cell-meta">음수 수량 ${number(v.negative_amount)}</small>`:''}${v.unknown_amount_commands?'<small class="cell-meta">일부 수량 판독 불가</small>':''}`;
       };
       root.querySelector('#production-count').textContent=`${keys.length}종`;
-      root.querySelector('#production-table').innerHTML=keys.length?`<table class="timeline comparison data-table"><thead><tr><th scope="col">항목</th><th scope="col">나</th><th scope="col">상대</th></tr></thead><tbody>${keys.map(k=>`<tr><th scope="row">${esc(label(k))}</th><td>${cell(mine[category]?.[k])}</td><td>${cell(theirs[category]?.[k])}</td></tr>`).join('')}</tbody></table>`:'<p class="panel-empty">'+(query?'검색 결과 없음':'분석된 기록 없음')+'</p>';
+      root.querySelector('#production-table').innerHTML=keys.length?`<table class="timeline comparison data-table"><thead><tr><th scope="col">항목</th><th scope="col">나</th><th scope="col">상대</th></tr></thead><tbody>${keys.map(k=>`<tr><th scope="row">${esc(label(k))}</th><td>${cell(mine[category]?.[k],k,0)}</td><td>${cell(theirs[category]?.[k],k,1)}</td></tr>`).join('')}</tbody></table>`:'<p class="panel-empty">'+(query?'검색 결과 없음':'분석된 기록 없음')+'</p>';
     };
     root.querySelectorAll('[data-category]').forEach(b=>b.addEventListener('click',()=>keepPlace(b,()=>{
       category=b.dataset.category;search.value='';
@@ -495,7 +522,13 @@
   // match; a card with nothing to compare says why instead of disappearing.
   function comparisonCard(c) {
     const tone={ahead:['positive','내가 앞섬'],behind:['negative','상대가 앞섬'],even:['investment','비슷함'],split:['investment','서로 다른 선택'],none:['investment none','비교 없음']}[c.verdict]||['investment',''];
-    return `<article class="signal-card comparison-card ${tone[0]}" data-comparison="${esc(c.key)}"><span class="finding-stage">${esc(c.title)} · ${tone[1]}</span><h4>${esc(c.headline)}</h4>${c.insight?`<p class="comparison-insight">${esc(c.insight)}</p>`:''}${c.evidence?`<p>${esc(c.evidence)}</p>`:''}${c.rows?.length?`<ul class="comparison-rows">${c.rows.map(r=>`<li>${esc(r)}</li>`).join('')}</ul>`:''}${c.action?`<details><summary>복기 팁</summary><p>${esc(c.action)}</p></details>`:''}</article>`;
+    // One row per comparison: what it is, my number and theirs side by side, the verdict as a chip; under it one
+    // sentence saying what the difference means. The numbers behind it and the tip are folded away.
+    const lead=c.verdict==='ahead'?0:c.verdict==='behind'?1:-1;
+    const value=(text,who,i)=>`<span class="cmp-value${lead===i?' lead':''}"><small>${who}</small>${esc(text)}</span>`;
+    const values=c.mine!=null&&c.theirs!=null?`<div class="cmp-values">${value(c.mine,'나',0)}${value(c.theirs,'상대',1)}</div>`:'<div class="cmp-values"></div>';
+    const more=c.evidence||c.rows?.length||c.action;
+    return `<article class="comparison-card cmp-row ${tone[0]}" data-comparison="${esc(c.key)}"><div class="cmp-head"><h4>${esc(c.title)}</h4>${values}<span class="cmp-chip" title="${tone[1]}">${esc(c.headline)}</span></div>${c.insight?`<p class="cmp-insight">${esc(c.insight)}</p>`:''}${more?`<details><summary>근거와 복기 팁</summary>${c.evidence?`<p>${esc(c.evidence)}</p>`:''}${c.rows?.length?`<ul class="comparison-rows">${c.rows.map(r=>`<li>${esc(r)}</li>`).join('')}</ul>`:''}${c.action?`<p class="cmp-tip">${esc(c.action)}</p>`:''}</details>`:''}</article>`;
   }
   function comparisonCards(items) {
     return items.length?items.map(comparisonCard).join(''):'<p class="compact-note">이 시대에 해당하는 비교 카드가 없어요. 전체를 누르면 모두 보여요.</p>';

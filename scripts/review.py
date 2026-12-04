@@ -320,6 +320,7 @@ def comparisons(mine, theirs, my_metrics, their_metrics, housing=None):
             return add(key, stage, title, 'even', headline, evidence, '', action, rows)
         verdict = 'ahead' if me_first > them_first else 'behind' if them_first > me_first else 'split'
         add(key, stage, title, verdict, f'내가 먼저 {me_first}개 · 상대가 먼저 {them_first}개', evidence, '', action, rows)
+        cards[-1].update(mine=f'{me_first}개 먼저', theirs=f'{them_first}개 먼저')
 
     age_card(0, '봉건')
     first_military()
@@ -329,6 +330,25 @@ def comparisons(mine, theirs, my_metrics, their_metrics, housing=None):
     castle_military()
     villager_gap()
     upgrades()
+    # The two numbers a card compares, side by side (`mine`, `theirs`): the screen shows them in two columns
+    # so the sentence under them only has to say what the difference means.
+    at15 = lambda summary: next((p.get('military_requests') for p in summary.get('checkpoints', []) if p['seconds'] == 900), None)
+    castle = lambda summary: next((p for p in summary.get('phases', []) if p['stage'] == '성주'), None)
+    per_minute = lambda p: None if not p or p.get('military_requests') is None else f"분당 {p['military_requests'] / max(1, p['end'] - p['start']) * 60:.1f}"
+    gap = lambda summary: max((g['seconds'] for g in summary.get('villager_command_gaps', []) if g['review_candidate']), default=None)
+    time = lambda t: '—' if t is None else clock(t)
+    count = lambda n: None if n is None else str(n)
+    pairs = {'age-1': (time(reached(my_metrics, '봉건')), time(reached(their_metrics, '봉건'))),
+             'age-2': (time(reached(my_metrics, '성주')), time(reached(their_metrics, '성주'))),
+             'age-3': (time(reached(my_metrics, '왕정')), time(reached(their_metrics, '왕정'))),
+             'first-military': (time(mine.get('first_military_seconds')), time(theirs.get('first_military_seconds'))),
+             'early-military': (count(at15(mine)), count(at15(theirs))),
+             'castle-military': (per_minute(castle(mine)), per_minute(castle(theirs))),
+             'villager-gap': tuple('없음' if g is None else span(g) for g in (gap(mine), gap(theirs)))}
+    for card in cards:
+        a, b = pairs.get(card['key'], (None, None))
+        if card['verdict'] != 'none' and a is not None and b is not None:
+            card.update(mine=a, theirs=b)
     return cards
 
 
@@ -379,7 +399,7 @@ def enrich_report(report):
                       'action':'같은 맵과 빌드로 초반만 세 번 연습해 보세요. 주민 생산, 베틀, 건물 순서를 적어두면 어디서 늦어지는지 찾기 쉬워요.'}
         # revision 3 (12-04): one list of comparison cards, each told once; the per-player lists stay as empty
         # keys for readers of the old shape
-        analysis['review']={'revision':3,'own':a,'opponent':b,'comparisons':comparisons(a,b,mine,theirs,analysis.get('housing')),
+        analysis['review']={'revision':4,'own':a,'opponent':b,'comparisons':comparisons(a,b,mine,theirs,analysis.get('housing')),
                             'own_findings':[],'opponent_findings':[],'personal_benchmarks':benchmarks,'practice':practice,
                             'benchmark_basis':'same_map_civilization_inferred_opening_prior_up_to_10_matches_min_3',
                             'limits':['주민·군사 수량은 생산 지시량. 실제 생산·생존 수가 아님.',
