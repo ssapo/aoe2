@@ -88,90 +88,248 @@ def summarize(metrics, duration):
             'restored': bool(metrics.get('recording_restored'))}
 
 
-def findings(mine, theirs, my_metrics, their_metrics):
-    result = []
-    def add(kind, stage, title, evidence, action, priority=2):
-        result.append({'kind': kind, 'stage': stage, 'title': title, 'evidence': evidence,
-                       'action': action, 'priority': priority})
-    def phase_at(metrics,t):
-        return next((age for age in reversed(AGES) if reached(metrics,age) is not None and reached(metrics,age)<=t),'암흑')
-    for i, age in enumerate(AGES):
-        a,b = reached(my_metrics,age), reached(their_metrics,age)
-        if a is None or b is None or abs(a-b) < 20:
-            continue
-        delta = int(a)-int(b)
-        add('review' if delta > 0 else 'advantage', STAGES[i], f'{age} {abs(delta)}초 {"늦음" if delta > 0 else "빠름"}',
-            f'나 {clock(a)} · 상대 {clock(b)}.',
-            '시대업을 누르기 전 2분을 먼저 돌려보세요. 주민 생산이 끊겼는지, 베틀이나 건물 순서가 달랐는지 살펴보면 좋아요.' if delta > 0 else '시대를 먼저 올린 뒤 병력과 업그레이드도 바로 준비했는지 살펴보세요.',1 if i == 0 else 2)
-    first,other = mine.get('first_military_seconds'), theirs.get('first_military_seconds')
-    if first is not None and other is not None and abs(first-other) >= 20:
-        gap = int(first)-int(other)
+def span(seconds):
+    seconds = int(round(abs(seconds)))
+    return f'{seconds}초' if seconds < 60 else f'{seconds//60}분 {seconds%60}초' if seconds % 60 else f'{seconds//60}분'
+
+
+def _point(metrics, age):
+    return (metrics.get('age_checkpoints') or {}).get(age) or {}
+
+
+def _market(metrics, age):
+    totals = {}
+    for e in _point(metrics, age).get('market_previous_120s') or []:
+        key = (e['kind'], e['label'])
+        totals[key] = totals.get(key, 0) + e['amount']
+    return ' · '.join(f'{resource} {amount} {"구매" if kind == "BUY" else "판매"}' for (kind, resource), amount in totals.items())
+
+
+def comparisons(mine, theirs, my_metrics, their_metrics, housing=None):
+    """The match's comparison cards: always the same eight, in the same order, each told once from my side.
+
+    A card says first what the difference means (`headline`, `insight`), then the numbers it rests on
+    (`evidence`, `rows`). `verdict` is ahead / behind / even / split (each side put more into something else)
+    / none (nothing to compare, with the reason as the headline). Before 12-04 every comparison was made
+    twice, once per player ("나: 봉건 22초 빠름" and "상대: 봉건 22초 늦음"), and only when it passed a threshold.
+    """
+    cards = []
+    def add(key, stage, title, verdict, headline, evidence='', insight='', action='', rows=None):
+        card = {'key': key, 'stage': stage, 'title': title, 'verdict': verdict, 'headline': headline,
+                'insight': insight, 'evidence': evidence, 'action': action}
+        if rows:
+            card['rows'] = rows
+        cards.append(card)
+    def phase_at(metrics, t):
+        return next((age for age in reversed(AGES) if reached(metrics, age) is not None and reached(metrics, age) <= t), '암흑')
+    restored = mine.get('restored') or theirs.get('restored')
+    housing = housing or {}
+
+    def villagers_at_feudal_click(side):
+        # what had come out of the town centre by the click (scripts/housing.py), not the queued requests:
+        # requests count villagers queued ahead and never made (41 against 17 in one stored match)
+        row = housing.get(side) or {}
+        counted = row.get('villagers') or {}
+        if not row.get('feudal_clicked') or not isinstance(counted.get('trained'), int) or not counted.get('trained'):
+            return None
+        return counted.get('start', 0) + counted['trained']
+
+    def age_card(i, age):
+        a, b = reached(my_metrics, age), reached(their_metrics, age)
+        title, stage, key = f'{age} 도달', STAGES[i], f'age-{i+1}'
+        if a is None and b is None:
+            return add(key, stage, title, 'none', '이어 한 경기라 이 구간 기록이 없어요' if restored else f'둘 다 {age}에 가지 않았어요')
+        if a is None or b is None:
+            return add(key, stage, title, 'ahead' if b is None else 'behind', f'{"나" if b is None else "상대"}만 {age}에 갔어요',
+                       f'{"나" if b is None else "상대"} {clock(a if b is None else b)}.',
+                       action='먼저 올라간 쪽이 그 시간 동안 새 병력·기술을 썼는지 살펴보세요.')
+        delta = int(a) - int(b)
+        late, early = ('나', '상대') if delta > 0 else ('상대', '나')
+        pick = lambda mine_value, their_value: (mine_value, their_value) if delta > 0 else (their_value, mine_value)
+        evidence = f'나 {clock(a)} · 상대 {clock(b)}.'
+        insight, even_insight = '', ''
+        if i == 0:
+            va, vb = villagers_at_feudal_click('own'), villagers_at_feudal_click('opponent')
+            if va is not None and vb is not None:
+                evidence += f' 누를 때 주민 나 {va} · 상대 {vb}.'
+                v_late, v_early = pick(va, vb)
+                if v_late - v_early >= 2:
+                    insight = f'{late}는 주민을 {v_late-v_early}명 더 뽑고 올렸어요. 늦은 만큼 경제가 커서, 실수라기보다 빌드 차이에 가까워요.'
+                elif v_early - v_late >= 2:
+                    insight = f'{late}는 주민도 {v_early-v_late}명 적은데 더 늦었어요. 주민 생산이 끊겼거나 식량이 모자랐던 흐름이에요.'
+                else:
+                    insight = f'주민 수는 같아요. 같은 빌드에서 {late} 쪽 시간이 밀렸어요.'
+                if abs(va - vb) >= 2:
+                    even_insight = f'시각은 같은데 주민은 {"내가" if va > vb else "상대가"} {abs(va-vb)}명 더 많았어요. 같은 시간에 경제를 더 키운 쪽이에요.'
+            for who, side in (('나', 'own'), ('상대', 'opponent')):
+                seconds = (housing.get(side) or {}).get('blocked_seconds')
+                if seconds and seconds >= 10:
+                    note = f' {who}는 누르기 전 인구가 {round(seconds)}초 막혀 있었어요.'
+                    if who == late:
+                        insight += note
+                    even_insight += note
+        else:
+            prev = AGES[i-1]
+            pa, pb = reached(my_metrics, prev), reached(their_metrics, prev)
+            phase = lambda summary: next((x for x in summary.get('phases', []) if x['stage'] == prev), None) or {}
+            ma, mb = phase(mine).get('military_requests'), phase(theirs).get('military_requests')
+            if pa is not None and pb is not None:
+                evidence += f' {prev}에 머문 시간 나 {span(a-pa)} · 상대 {span(b-pb)}.'
+            if ma is not None and mb is not None:
+                evidence += f' 그동안 병력 요청 나 {ma} · 상대 {mb}.'
+                m_late, m_early = pick(ma, mb)
+                if m_late - m_early >= 5:
+                    insight = f'{late}는 {prev}에서 병력을 {m_late-m_early} 더 요청하며 머물렀어요. 병력에 쓴 만큼 시대가 늦은, 빌드 차이예요.'
+                elif m_early - m_late >= 5:
+                    insight = f'{late}는 {prev}에서 병력도 {m_early-m_late} 적게 요청했는데 더 늦었어요. 경제가 밀렸거나 자원이 쌓여 있던 흐름이에요.'
+                else:
+                    insight = f'{prev} 병력 요청은 비슷해요. 같은 흐름에서 {late} 쪽 경제가 더 느렸어요.'
+                if abs(ma - mb) >= 5:
+                    even_insight = f'시각은 같은데 {"내가" if ma > mb else "상대가"} {prev}에서 병력을 {abs(ma-mb)} 더 요청했어요. 같은 시간에 병력까지 뽑은 쪽이에요.'
+            if i == 2:
+                ta, tb = mine.get('additional_tc_build_commands') or 0, theirs.get('additional_tc_build_commands') or 0
+                if ta or tb:
+                    evidence += f' 추가 TC 건설 명령 나 {ta} · 상대 {tb}.'
+        for who, metrics in (('나', my_metrics), ('상대', their_metrics)):
+            trades = _market(metrics, age)
+            if trades:
+                evidence += f' {who}는 누르기 전 2분 안에 시장 이용({trades}).'
+        if abs(delta) < 20:
+            return add(key, stage, title, 'even', '거의 같은 시각', evidence, even_insight.strip(),
+                       '시대가 같이 바뀐 판은 그 뒤 첫 병력과 업그레이드에서 갈려요.')
+        add(key, stage, title, 'behind' if delta > 0 else 'ahead', f'{span(delta)} {"늦음" if delta > 0 else "빠름"}', evidence, insight.strip(),
+            '시대업을 누르기 전 2분을 먼저 돌려보세요. 주민 생산이 끊겼는지, 베틀이나 건물 순서가 달랐는지 살펴보면 좋아요.' if delta > 0
+            else '시대를 먼저 올린 뒤 병력과 업그레이드도 바로 준비했는지 살펴보세요.')
+
+    def first_military():
+        first, other = mine.get('first_military_seconds'), theirs.get('first_military_seconds')
+        key, stage, title = 'first-military', '봉건', '첫 병력'
+        if first is None and other is None:
+            return add(key, stage, title, 'none', '둘 다 병력 생산 요청이 없어요')
+        if first is None or other is None:
+            return add(key, stage, title, 'ahead' if other is None else 'behind', f'{"나" if other is None else "상대"}만 병력을 요청했어요',
+                       f'{"나" if other is None else "상대"} {clock(first if other is None else other)}.')
+        gap = int(first) - int(other)
+        a, b = mine.get('after_feudal_first_military_seconds'), theirs.get('after_feudal_first_military_seconds')
         evidence = f'첫 병력 생산 요청 · 나 {clock(first)} · 상대 {clock(other)}.'
-        action = '첫 병종이나 빌드가 다르면 준비 시간도 달라져요. 어떤 병력을 먼저 준비했는지 함께 보세요.'
-        phase,priority = phase_at(my_metrics,first),2
-        a,b = mine.get('after_feudal_first_military_seconds'), theirs.get('after_feudal_first_military_seconds')
+        if a is not None and b is not None:
+            evidence += f' 봉건이 된 뒤 첫 요청까지 나 {span(a)} · 상대 {span(b)}.'
         first_family = FIRST_UNIT_FAMILIES.get(mine.get('first_military_unit'), (None,))[0]
         other_family = FIRST_UNIT_FAMILIES.get(theirs.get('first_military_unit'), (None,))[0]
-        if first_family == other_family and first_family in {'scouts','archers','skirmishers','spears','eagles'} and a is not None and b is not None and (reached(my_metrics,'성주') is None or first<reached(my_metrics,'성주')) and (reached(their_metrics,'성주') is None or other<reached(their_metrics,'성주')):
-            prep = round(a-b)
-            evidence += f' 봉건이 된 뒤 첫 요청까지 나 {round(a)}초 · 상대 {round(b)}초로 {abs(prep)}초 차이예요.'
-            if gap > 0 and abs(prep) < abs(gap)/2:
-                action = '봉건이 늦었던 영향이 커 보여요. 생산 건물 조작보다 봉건을 누르기 전 빌드를 먼저 살펴보세요.'
-                phase,priority = '암흑',1
-            elif prep > 20:
-                action = '봉건이 된 뒤 첫 병력을 요청하기까지 시간이 걸렸어요. 군사 건물을 언제 짓고 생산을 눌렀는지 돌려보세요.'
-                priority=1
-        add('review' if gap > 0 else 'advantage',phase,f'첫 병력 요청 {abs(gap)}초 {"늦음" if gap > 0 else "빠름"}',evidence,action,priority)
-    for gap in sorted(mine.get('villager_command_gaps',[]), key=lambda g:g['seconds'], reverse=True):
-        if not gap['review_candidate'] or gap['seconds'] < 90:
-            continue
-        add('review',gap['stage'],'주민 생산을 다시 볼 구간',
-            f'{clock(gap["start"])}–{clock(gap["end"])} · 주민 생산 요청이 {round(gap["seconds"])}초 동안 없었어요. TC가 그만큼 쉬었다는 뜻은 아니에요.',
-            '당시 생산 대기열과 인구 제한을 확인해 보세요. 대기열이 비어 있었다면 병력을 움직인 뒤 TC에서 주민을 예약하는 습관을 들여보세요.',2)
-        break
-    if mine.get('opening') and mine.get('opening') == theirs.get('opening'):
-        a = next((p['villager_requests'] for p in mine.get('checkpoints',[]) if p['seconds']==900),None)
-        b = next((p['villager_requests'] for p in theirs.get('checkpoints',[]) if p['seconds']==900),None)
-        if a is not None and b is not None and abs(a-b)>=5:
-            add('investment',phase_at(my_metrics,900),'15분까지 주민 생산 요청 비교',f'나 {a} · 상대 {b} · {abs(a-b)} 차이.',
-                '주민 대신 병력을 준비한 건지, 생산 요청이 취소됐거나 실행되지 않은 건지 살펴보세요.',3)
-    castle_mine=next((p for p in mine.get('phases',[]) if p['stage']=='성주'),None)
-    castle_other=next((p for p in theirs.get('phases',[]) if p['stage']=='성주'),None)
-    a=castle_mine.get('military_requests') if castle_mine else None
-    b=castle_other.get('military_requests') if castle_other else None
-    if a is not None and b is not None and abs(a-b)>=10:
-        add('investment','성주','성주 때 병력 생산 요청 비교',
-            f'나 {a} ({clock(castle_mine["start"])}–{clock(castle_mine["end"])}) · 상대 {b} ({clock(castle_other["start"])}–{clock(castle_other["end"])}). 각자 성주가 된 뒤의 기록이라 집계 구간은 달라요.',
-            '요청한 병력이 언제 전장에 도착했는지 돌려보세요. 많이 요청한 것과 교전에서 잘 싸운 것은 따로 봐야 해요.',3)
-    else:
-        a,b=mine.get('military_requests'),theirs.get('military_requests')
-        if a is not None and b is not None and abs(a-b)>=10:
-            add('investment','전체','병력 생산 요청 비교',f'나 {a} · 상대 {b} · {abs(a-b)} 차이.',
-                '어떤 병력을 많이 요청했고 언제 싸움에 투입했는지 살펴보세요.',3)
-    for age, point in my_metrics.get('age_checkpoints', {}).items():
-        trades = point.get('market_previous_120s', [])
-        if not trades:
-            continue
-        totals = {}
-        for e in trades:
-            key = (e['kind'], e['label'])
-            totals[key] = totals.get(key, 0) + e['amount']
-        summary = ' · '.join(f'{resource} {amount} {"구매" if kind == "BUY" else "판매"}' for (kind,resource),amount in totals.items())
-        at = point['command_seconds']
-        add('investment', phase_at(my_metrics,at), f'{age} 누르기 전 시장 이용',
-            f'{clock(max(0,at-120))}–{clock(at)} · {summary} 요청.',
-            '부족한 자원을 시장에서 채웠는지 볼 구간이에요. 거래가 시대업을 앞당겼는지, 이후 병력이나 TC에 쓸 자원이 부족해졌는지 함께 살펴보세요.',2)
-    upgrades=[]
-    for tech, label in TECHS.items():
-        a=my_metrics.get('first_research_commands',{}).get(tech)
-        b=their_metrics.get('first_research_commands',{}).get(tech)
-        if a is not None and b is not None and abs(a-b)>=60:
-            upgrades.append((abs(a-b),a-b,label,a,b))
-    for _,delta,label,a,b in sorted(upgrades,reverse=True)[:2]:
-        add('review' if delta>0 else 'advantage',phase_at(my_metrics,a),f'{label} 요청 {round(abs(delta))}초 {"늦음" if delta>0 else "빠름"}',
-            f'나 {clock(a)} · 상대 {clock(b)}. 연구를 누른 시각이에요.',
-            '이 업그레이드가 필요한 병력으로 언제 싸웠는지 보세요. 연구가 끝나기 전에 교전했는지도 확인해 보세요.',2)
-    return sorted(result,key=lambda f:f['priority'])
+        action = '첫 병종이나 빌드가 다르면 준비 시간도 달라져요. 어떤 병력을 먼저 준비했는지 함께 보세요.'
+        if abs(gap) < 20:
+            return add(key, stage, title, 'even', '거의 같은 시각', evidence,
+                       '' if first_family == other_family else '병종은 달라요. 어느 쪽 병력이 먼저 상대 진영에 닿았는지가 갈라요.', action)
+        insight = ''
+        feudal_units = first_family == other_family and first_family in {'scouts', 'archers', 'skirmishers', 'spears', 'eagles'}
+        before_castle = all(reached(m, '성주') is None or t < reached(m, '성주') for m, t in ((my_metrics, first), (their_metrics, other)))
+        if feudal_units and a is not None and b is not None and before_castle:
+            prep = round(a - b)
+            if abs(prep) < abs(gap) / 2:
+                insight = f'차이의 대부분은 봉건 도달 시각에서 왔어요. 봉건이 된 뒤 준비 시간은 {span(prep)} 차이로 비슷해요.'
+                action = '생산 건물 조작보다 봉건을 누르기 전 빌드를 먼저 살펴보세요.'
+            else:
+                insight = f'봉건이 된 뒤 첫 병력까지 {"내가" if prep > 0 else "상대가"} {span(prep)} 더 걸렸어요. 군사 건물을 언제 지었는지에서 갈렸어요.'
+                action = '군사 건물을 언제 짓고 생산을 눌렀는지 돌려보세요.'
+        elif first_family != other_family:
+            insight = '첫 병종이 달라요. 준비에 드는 시간이 다른 빌드라 시각만으로 잘잘못을 가리기 어려워요.'
+        add(key, stage, title, 'behind' if gap > 0 else 'ahead', f'{span(gap)} {"늦음" if gap > 0 else "빠름"}', evidence, insight, action)
+
+    def early_military():
+        # military only: villager requests count villagers queued ahead and never made (77 against 32 in one
+        # stored match), so they are not compared here
+        key, stage, title = 'early-military', '전체', '15분까지 병력'
+        at = lambda summary: next((p for p in summary.get('checkpoints', []) if p['seconds'] == 900), None)
+        pa, pb = at(mine), at(theirs)
+        if not pa or not pb:
+            return add(key, stage, title, 'none', '이어 한 경기라 이 구간 기록이 없어요' if restored else '15분 전에 끝난 경기예요')
+        ma, mb = pa['military_requests'], pb['military_requests']
+        if ma is None or mb is None:
+            return add(key, stage, title, 'none', '생산 수량을 읽지 못한 명령이 있어 비교하지 않아요')
+        evidence = f'15분까지 병력 생산 요청 · 나 {ma} · 상대 {mb}.'
+        action = '요청한 수는 실제로 나온 수와 다를 수 있어요. 그 병력이 언제 어디로 갔는지 지도에서 확인해 보세요.'
+        if abs(ma - mb) < 5:
+            return add(key, stage, title, 'even', '둘 다 병력이 없던 초반' if not ma and not mb else '비슷하게 요청', evidence, '', action)
+        more, less = ('나', '상대') if ma > mb else ('상대', '나')
+        insight = (f'{less}는 15분까지 병력 요청이 없었어요. 그 시간의 자원은 경제와 시대업으로 갔고, {more}의 병력이 그 사이에 피해를 줬는지가 승부처예요.'
+                   if not min(ma, mb) else f'초반 압박은 {more} 쪽이 더 컸어요. {less}가 막는 데 주민이나 자원을 얼마나 썼는지 보세요.')
+        add(key, stage, title, 'ahead' if ma > mb else 'behind', f'{"내가" if ma > mb else "상대가"} {abs(ma-mb)} 더 요청', evidence, insight, action)
+
+    def castle_military():
+        key, stage, title = 'castle-military', '성주', '성주 때 병력'
+        phase = lambda summary: next((p for p in summary.get('phases', []) if p['stage'] == '성주'), None)
+        pa, pb = phase(mine), phase(theirs)
+        if not pa or not pb:
+            return add(key, stage, title, 'none', '둘 다 성주에 간 경기에서만 비교해요')
+        a, b = pa.get('military_requests'), pb.get('military_requests')
+        if a is None or b is None:
+            return add(key, stage, title, 'none', '생산 수량을 읽지 못한 명령이 있어 비교하지 않아요')
+        rate = lambda n, p: n / max(1, p['end'] - p['start']) * 60
+        ra, rb = rate(a, pa), rate(b, pb)
+        evidence = (f'나 {a} ({clock(pa["start"])}–{clock(pa["end"])}) · 상대 {b} ({clock(pb["start"])}–{clock(pb["end"])}). '
+                    f'각자 성주였던 구간이라 길이가 달라요. 분당으로는 나 {ra:.1f} · 상대 {rb:.1f}.')
+        action = '요청한 병력이 언제 전장에 도착했는지 돌려보세요. 많이 요청한 것과 교전에서 잘 싸운 것은 따로 봐야 해요.'
+        if abs(ra - rb) < 0.5:
+            return add(key, stage, title, 'even', '분당 병력 요청이 비슷해요', evidence, '', action)
+        more = '내가' if ra > rb else '상대가'
+        longer = abs(a - b) >= 10 and (a > b) != (ra > rb)
+        add(key, stage, title, 'ahead' if ra > rb else 'behind', f'{more} 분당 {abs(ra-rb):.1f} 더 요청', evidence,
+            '합계는 반대예요. 성주에 머문 시간이 길어서 쌓인 수라, 생산 속도는 분당 숫자로 보세요.' if longer else '', action)
+
+    def villager_gap():
+        key, stage, title = 'villager-gap', '전체', '주민 생산 끊김'
+        longest = lambda summary: max((g for g in summary.get('villager_command_gaps', []) if g['review_candidate']), key=lambda g: g['seconds'], default=None)
+        ga, gb = longest(mine), longest(theirs)
+        show = lambda g: f'{clock(g["start"])}–{clock(g["end"])} {round(g["seconds"])}초' if g else '없음'
+        evidence = f'가장 길게 주민 요청이 없던 구간 · 나 {show(ga)} · 상대 {show(gb)}. 20분 전, 시대업·TC 연구 중이 아닌 구간만 셌어요.'
+        action = '당시 생산 대기열과 인구 제한을 확인해 보세요. 여러 명을 한 번에 예약했다면 TC는 쉬지 않았을 수 있어요.'
+        sa, sb = (ga or {}).get('seconds', 0), (gb or {}).get('seconds', 0)
+        if not ga and not gb:
+            return add(key, stage, title, 'even', '둘 다 1분 넘게 끊긴 구간이 없어요', evidence, '', action)
+        if abs(sa - sb) < 30:
+            return add(key, stage, title, 'even', '끊긴 길이가 비슷해요', evidence, '', action)
+        mine_longer = sa > sb
+        g = ga if mine_longer else gb
+        add(key, g['stage'] if g['stage'] in STAGES else stage, title, 'behind' if mine_longer else 'ahead',
+            f'{"내" if mine_longer else "상대"} 주민 요청이 {span(g["seconds"])} 끊겼어요', evidence,
+            f'{"상대는" if mine_longer else "나는"} {"그런 구간이 없었어요" if not (gb if mine_longer else ga) else "더 짧았어요"}. 주민 한 명은 25초라 {round(g["seconds"]/25)}명분의 시간이에요.', action)
+
+    def upgrades():
+        key, stage, title = 'upgrades', '전체', '업그레이드'
+        ma, mb = my_metrics.get('first_research_commands') or {}, their_metrics.get('first_research_commands') or {}
+        shared = sorted((ma[t], t) for t in TECHS if ma.get(t) is not None and mb.get(t) is not None)
+        only_mine = [TECHS[t] for t in TECHS if ma.get(t) is not None and mb.get(t) is None]
+        only_theirs = [TECHS[t] for t in TECHS if mb.get(t) is not None and ma.get(t) is None]
+        rows, me_first, them_first = [], 0, 0
+        for _, t in shared:
+            a, b = ma[t], mb[t]
+            if abs(a - b) < 60:
+                continue
+            me_first, them_first = me_first + (a < b), them_first + (b < a)
+            rows.append(f'{TECHS[t]}: {"내가" if a < b else "상대가"} {span(a-b)} 먼저 (나 {clock(a)} {phase_at(my_metrics, a)} · 상대 {clock(b)} {phase_at(their_metrics, b)})')
+        if only_mine:
+            rows.append('나만 누름: ' + ', '.join(only_mine))
+        if only_theirs:
+            rows.append('상대만 누름: ' + ', '.join(only_theirs))
+        action = '이 업그레이드가 필요한 병력으로 언제 싸웠는지 보세요. 연구가 끝나기 전에 교전했는지도 확인해 보세요.'
+        evidence = '경제·전투 업그레이드 13개의 연구를 누른 시각이에요. 1분 넘게 차이 난 것만 적어요.'
+        if not shared and not only_mine and not only_theirs:
+            return add(key, stage, title, 'none', '둘 다 누른 업그레이드가 없어요', evidence)
+        if not me_first and not them_first:
+            headline = '같이 누른 업그레이드는 모두 1분 안쪽 차이' if shared else '같이 누른 업그레이드가 없어요'
+            return add(key, stage, title, 'even', headline, evidence, '', action, rows)
+        verdict = 'ahead' if me_first > them_first else 'behind' if them_first > me_first else 'split'
+        add(key, stage, title, verdict, f'내가 먼저 {me_first}개 · 상대가 먼저 {them_first}개', evidence, '', action, rows)
+
+    age_card(0, '봉건')
+    first_military()
+    age_card(1, '성주')
+    age_card(2, '왕정')
+    early_military()
+    castle_military()
+    villager_gap()
+    upgrades()
+    return cards
 
 
 def enrich_report(report):
@@ -189,7 +347,6 @@ def enrich_report(report):
         a,b=summarize(mine,duration),summarize(theirs,duration)
         if not a['available'] or not b['available']:
             continue
-        own_findings=findings(a,b,mine,theirs)
         benchmarks=[]
         # Personal historical samples only; never manufacture global percentiles.
         earlier=[]
@@ -220,8 +377,10 @@ def enrich_report(report):
             practice={'title':'다음 판은 봉건 20초 빠르게','current_seconds':own_feudal,'target_seconds':target,
                       'evidence':f'이번 {clock(own_feudal)} → 연습 목표 {clock(target)}. 이번 기록에서 20초 줄여보는 연습 목표예요.',
                       'action':'같은 맵과 빌드로 초반만 세 번 연습해 보세요. 주민 생산, 베틀, 건물 순서를 적어두면 어디서 늦어지는지 찾기 쉬워요.'}
-        analysis['review']={'revision':2,'own':a,'opponent':b,'own_findings':own_findings,
-                            'opponent_findings':findings(b,a,theirs,mine),'personal_benchmarks':benchmarks,'practice':practice,
+        # revision 3 (12-04): one list of comparison cards, each told once; the per-player lists stay as empty
+        # keys for readers of the old shape
+        analysis['review']={'revision':3,'own':a,'opponent':b,'comparisons':comparisons(a,b,mine,theirs,analysis.get('housing')),
+                            'own_findings':[],'opponent_findings':[],'personal_benchmarks':benchmarks,'practice':practice,
                             'benchmark_basis':'same_map_civilization_inferred_opening_prior_up_to_10_matches_min_3',
                             'limits':['주민·군사 수량은 생산 지시량. 실제 생산·생존 수가 아님.',
                                       '명령 간격은 TC 실제 유휴시간이 아님. 검증되지 않은 TC 유휴·교전 손실·글로벌 백분위·등급은 생성하지 않음.']}

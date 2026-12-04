@@ -203,6 +203,7 @@
     root.querySelectorAll('[data-review-stage]').forEach(b=>b.addEventListener('click',()=>keepPlace(b,()=>{
       root.querySelectorAll('[data-review-stage]').forEach(t=>t.setAttribute('aria-pressed',String(t===b)));
       const select=items=>items.filter(f=>b.dataset.reviewStage==='전체'||f.stage===b.dataset.reviewStage);
+      if(review.comparisons){root.querySelector('#comparison-findings').innerHTML=comparisonCards(select(review.comparisons));return;}
       root.querySelector('#own-findings').innerHTML=findingSide('나',select(review.own_findings));
       root.querySelector('#opponent-findings').innerHTML=findingSide('상대',select(review.opponent_findings));
     })));
@@ -490,6 +491,15 @@
     const evidence=opponent?f.evidence.replace(/나 (?=\d)/g,'__PLAYER__ ').replace(/상대 (?=\d)/g,'나 ').replace(/__PLAYER__ /g,'상대 '):f.evidence;
     return `<article class="signal-card ${f.kind==='review'?'negative':f.kind==='advantage'?'positive':'investment'}"><span class="finding-stage">${esc(f.stage)} · ${f.kind==='review'?'먼저 볼 점':f.kind==='advantage'?'앞선 부분':'생산 차이'}</span><h4>${esc(f.title)}</h4><p>${esc(evidence)}</p><details><summary>${opponent?'상대 복기 팁':'복기 팁'}</summary><p>${esc(f.action)}</p></details></article>`;
   }
+  // One card per comparison, told once from my side (review revision 3): the same cards in the same order in every
+  // match; a card with nothing to compare says why instead of disappearing.
+  function comparisonCard(c) {
+    const tone={ahead:['positive','내가 앞섬'],behind:['negative','상대가 앞섬'],even:['investment','비슷함'],split:['investment','서로 다른 선택'],none:['investment none','비교 없음']}[c.verdict]||['investment',''];
+    return `<article class="signal-card comparison-card ${tone[0]}" data-comparison="${esc(c.key)}"><span class="finding-stage">${esc(c.title)} · ${tone[1]}</span><h4>${esc(c.headline)}</h4>${c.insight?`<p class="comparison-insight">${esc(c.insight)}</p>`:''}${c.evidence?`<p>${esc(c.evidence)}</p>`:''}${c.rows?.length?`<ul class="comparison-rows">${c.rows.map(r=>`<li>${esc(r)}</li>`).join('')}</ul>`:''}${c.action?`<details><summary>복기 팁</summary><p>${esc(c.action)}</p></details>`:''}</article>`;
+  }
+  function comparisonCards(items) {
+    return items.length?items.map(comparisonCard).join(''):'<p class="compact-note">이 시대에 해당하는 비교 카드가 없어요. 전체를 누르면 모두 보여요.</p>';
+  }
   function findingSide(title,items,empty='이 시대에 비교할 기록이 충분하지 않아요.') {
     const render=f=>findingCard(f,title==='상대');
     return `<section class="signal-group"><h3>${esc(title)}<span>${items.length}</span></h3>${items.length?items.slice(0,2).map(render).join(''):`<p class="compact-note">${esc(empty)}</p>`}${items.length>2?`<details class="more-signals"><summary>${items.length-2}개 더 보기</summary>${items.slice(2).map(render).join('')}</details>`:''}</section>`;
@@ -517,7 +527,7 @@
     const practice=review.practice?`<details class="practice-card" data-section="practice"><summary><strong>${esc(review.practice.title)}</strong><span>이번 ${fmtTime(review.practice.current_seconds)} → 목표 ${fmtTime(review.practice.target_seconds)}</span></summary><p>${esc(review.practice.evidence)}</p><p>${esc(review.practice.action)}</p></details>`
       :`<section class="practice-none" data-section="practice"><strong>연습 목표</strong><span>${esc(practiceWhy)}</span></section>`;
     const emptyOwn=none||'이 시대에 비교할 기록이 충분하지 않아요.',emptyTheirs=none||(review.legacy?'예전 분석이라 상대 쪽 근거 카드가 없어요.':'이 시대에 비교할 기록이 충분하지 않아요.');
-    return `${practice}${renderOpenings(match,none)}<div class="findings" data-section="findings"><div class="panel-toolbar"><div class="segments stage-segments" role="group" aria-label="복기할 시대">${stages.map((s,i)=>`<button data-review-stage="${s}" aria-pressed="${i===0}">${s}</button>`).join('')}</div><button class="subtle" data-open-panel="numbers">수치 비교 →</button></div><div class="signal-columns"><div id="own-findings">${findingSide('나',review.own_findings,emptyOwn)}</div><div id="opponent-findings">${findingSide('상대',review.opponent_findings,emptyTheirs)}</div></div></div>`;
+    return `${practice}${renderOpenings(match,none)}<div class="findings" data-section="findings"><div class="panel-toolbar"><div class="segments stage-segments" role="group" aria-label="복기할 시대">${stages.map((s,i)=>`<button data-review-stage="${s}" aria-pressed="${i===0}">${s}</button>`).join('')}</div><button class="subtle" data-open-panel="numbers">수치 비교 →</button></div>${review.comparisons?`<div id="comparison-findings" class="comparison-cards">${comparisonCards(review.comparisons)}</div>`:`<div class="signal-columns"><div id="own-findings">${findingSide('나',review.own_findings,emptyOwn)}</div><div id="opponent-findings">${findingSide('상대',review.opponent_findings,emptyTheirs)}</div></div>`}</div>`;
   }
   function renderFieldTimeline(field,duration) {
     const {end,lanes}=window.SSAPOFieldControl.timeline(field,duration);

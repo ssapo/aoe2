@@ -482,3 +482,13 @@ details.timeline-history[open]>summary{margin-bottom:10px}
 .mc-gapbox-plain .mc-gaphead{font-size:14px;font-weight:600}
 .mc-pairs .mc-subhead{margin-bottom:6px}.mc-pairs>.mc-none{font-size:13px}
 .filter-groups{display:flex;flex-wrap:wrap;gap:4px 14px;justify-content:flex-end}.kind-tag{display:inline-block;font-size:10px;font-weight:600;border-radius:3px;padding:0 5px;margin-right:6px;vertical-align:1px;line-height:1.6}.kind-rank{background:#dfe9f5;color:#2f5680}.kind-event{background:#f5e6d3;color:#8a5a1f}.kind-quick{background:#e3f1e3;color:#2f6b3a}.kind-custom{background:#ececec;color:#5f655c}.kind-other{background:#f2f2f2;color:#888}
+
+/* comparison cards (review revision 3): one shared list instead of a column per player */
+.comparison-cards{display:grid;grid-template-columns:1fr 1fr;gap:10px 16px;align-items:stretch}
+.comparison-cards .signal-card{margin-bottom:0;min-width:0}
+.signal-card.negative{border-left-color:#b28855}
+.signal-card.none{background:#f8f9f6;border-left-color:#c9cfc2}
+.signal-card.none h4{font-weight:500;color:#66745d}
+.signal-card>p.comparison-insight{font-size:13px;line-height:1.65;color:#2f4630;margin:5px 0 6px}
+.comparison-rows{margin:4px 0 0;padding-left:16px;font-size:12px;line-height:1.7;color:#53604c}
+@media(max-width:700px){.comparison-cards{grid-template-columns:1fr}.signal-card>p.comparison-insight{font-size:12px}}
