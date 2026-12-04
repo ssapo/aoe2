@@ -80,6 +80,15 @@ class VersionTests(unittest.TestCase):
                     else:
                         engine_income.os.environ[k] = v
 
+    def test_backlog_is_counted_before_collecting_only_once_the_engine_is_ready(self):
+        # 12-04: counted before the engine step, the matches analysed without the engine were missing from the
+        # "before" number, so the run never saw progress and did not start the next one
+        text = (Path(__file__).resolve().parents[1] / '.github/workflows/update.yml').read_text(encoding='utf-8')
+        engine, before, collect_step = (text.index(s) for s in (
+            'echo "AOE2_ENGINE_BIN=', 'echo "BACKLOG_BEFORE=', '- name: Collect public matches'))
+        self.assertLess(engine, before)
+        self.assertLess(before, collect_step)
+
     def test_engine_missing_is_marked_only_where_the_engine_would_have_run(self):
         from types import SimpleNamespace as N
         from datetime import timedelta

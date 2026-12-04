@@ -47,8 +47,6 @@ jobs:
         run: |
           python -m pip install -r requirements.txt
           python scripts/patch_parser.py
-      - name: Outdated analyses before collecting
-        run: echo "BACKLOG_BEFORE=$(python scripts/backlog.py)" >> "$GITHUB_ENV"
       - name: Check collector behavior
         run: |
           python -m unittest discover -s tests -v
@@ -95,6 +93,10 @@ jobs:
           echo "AOE2_ENGINE_DATA=$RUNNER_TEMP/aoe2-data/188329/empires2_x2_p1.dat" >> "$GITHUB_ENV"
           # stamped on each engine result and in site/data/version.json (scripts/engine_income.engine_version)
           echo "ENGINE_RESEARCH_COMMIT=$ENGINE_SOURCE_COMMIT" >> "$GITHUB_ENV"
+      - name: Outdated analyses before collecting
+        # counted once the engine is ready (or known to be missing), like the count after collecting: analyses made
+        # without the engine count as outdated only in a run that has it (collect.needs_upgrade)
+        run: echo "BACKLOG_BEFORE=$(python scripts/backlog.py)" >> "$GITHUB_ENV"
       - name: Collect public matches
         id: collect
         continue-on-error: true
