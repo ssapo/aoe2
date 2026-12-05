@@ -40,7 +40,9 @@ const cases=[
   [`old revision ${oldest?.analysis?.analysis_revision}`,oldest],
   ['Arena, no Feudal army (520397411)',byId(main,520397411)],
   ['long game, other build (516293031)',byId(main,516293031)],
-  ['engine data (521358922)',byId(main,521358922)],
+  // any published match with engine income: a fixed id stops having it when a re-analysis finds no matching span
+  // (521358922 lost it at revision 46 on 12-04, which failed every collection run after that)
+  ['engine data',main.matches.find(m=>m.analysis?.engine_income)],
 ];
 const sections=html=>[...html.matchAll(/data-section="([^"]+)"/g)].map(x=>x[1]);
 
