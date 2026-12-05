@@ -352,12 +352,22 @@ test('actual armies per age: both sides, main-line pairs at the upgrades each ha
   // the first five minutes are mine (knights), the rest theirs (pikemen ×5, Konniks)
   assert.ok(flow.startsWith('성주 초반(23분~28분)엔 내 군사 생산 명령이 더 많았지만(기사 위주), 뒤로 갈수록 상대 쪽이 더 많았고, '),flow);
   assert.ok(flow.includes('23분 장창병 업그레이드')&&flow.includes('28분부터 콘니크 생산'),flow);
-  assert.ok(flow.endsWith('공격 업그레이드는 상대가 1단계 더(철 거푸집) 했고, 방어 업그레이드(체인 마갑)는 나만 했어요.'),flow);
+  // APP-29: blacksmith lines by level number only, no tech names
+  assert.ok(flow.endsWith('공격 업그레이드는 상대가 1단계 더(나 1 · 상대 2단계) 했고, 방어 업그레이드는 나만(2단계) 했어요.'),flow);
   const html=cm.html(ref,'Franks','Bulgarians',ctx);
   assert.ok(html.includes('data-age="all"')&&html.includes('mc-prod-mine')&&html.includes('mc-prod-theirs')&&html.includes('명령 기준'));
   assert.ok(html.includes('<p class="mc-flow" data-section="mc-flow"><b>흐름</b>'));
   assert.ok(!html.includes('<b>x')&&html.includes('&lt;b&gt;x ×1'));
   assert.ok(!/생존 병력|생산한 유닛|뽑은 유닛 수/.test(html));
+  // APP-29: five blacksmith rows in every tab, both sides, level + time of the latest tier; no tech names anywhere
+  const text=html.replace(/<img[^>]*>/g,'');
+  assert.ok(!/단조술|철 주조|철 거푸집|용광로|화살깃|바늘 화살|팔 보호대|비늘 갑옷|체인 갑옷|금속 갑옷|마갑|궁사 갑옷|Forging|Iron Casting|Barding/.test(text),text.match(/.{30}(단조술|철 주조|철 거푸집|용광로|마갑|갑옷).{30}/)?.[0]);
+  for(const k of ['melee','infantry','cavalry','ranged','archer'])assert.strictEqual(html.split(`<tr data-tier="${k}">`).length-1,4,k);
+  assert.ok(html.includes('내 근접 공격 1단계 · 22:54')&&html.includes('상대 근접 공격 2단계 · 39:50')&&html.includes('<b>2단계</b><small>39:50</small>'));
+  assert.ok(html.includes('내 기병 방어 2단계 · 31:02')&&html.includes('상대 기병 방어 0단계 — 이때까지 연구 명령 없음')&&html.includes('<b>0단계</b>'));
+  // the level is cumulative: the Castle tab keeps my Forging from before, their Iron Casting comes only by the end
+  const lv=cm.tierLevels(M.sides[1].res,2000);assert.deepStrictEqual(lv.map(t=>t.level),[1,0,0,0,0]);
+  assert.deepStrictEqual(cm.techNames(ref,[67,68,81,435]).slice(0,2),['근접 공격 2단계','기병 방어 1단계']);
 });
 test('no timeline: the actual-army block, the "전체" tab and the flow line stay with the reason (APP-20)',()=>{
   const ctx=cm.context({duration:2000,mine:reached(500,1300),theirs:reached(510,1290)});

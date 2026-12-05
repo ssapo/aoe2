@@ -143,7 +143,17 @@ class ReviewTests(unittest.TestCase):
         o=metrics([],first_research_commands={'Fletching':900,'Wheelbarrow':830,'Forging':1000})
         c=comparisons(summarize(m,1600),summarize(o,1600),m,o)[-1]
         self.assertEqual((c['verdict'],c['headline']),('ahead','내가 먼저 1개 · 상대가 먼저 0개'))
-        self.assertEqual(c['rows'],['궁사 공격 1단계: 내가 3분 20초 먼저 (나 11:40 봉건 · 상대 15:00 봉건)','나만 누름: 혈통','상대만 누름: 근접 공격 1단계'])
+        # APP-29: the five blacksmith lines as line name + level for both sides, in every match; no tech names
+        self.assertEqual(c['rows'],['근접 공격: 나 0단계 · 상대 1단계 16:40','보병 방어: 나 0단계 · 상대 0단계','기병 방어: 나 0단계 · 상대 0단계',
+            '원거리 공격: 나 1단계 11:40 · 상대 1단계 15:00','궁사 방어: 나 0단계 · 상대 0단계',
+            '원거리 공격 1단계: 내가 3분 20초 먼저 (나 11:40 봉건 · 상대 15:00 봉건)','나만 누름: 혈통'])
+        m2=metrics([],first_research_commands={'Forging':600,'Iron Casting':1390,'Ring Archer Armor':2000})
+        rows=comparisons(summarize(m2,2100),summarize(o,2100),m2,o)[-1]['rows']
+        self.assertEqual(rows[0],'근접 공격: 나 2단계 23:10 · 상대 1단계 16:40')
+        self.assertEqual(rows[4],'궁사 방어: 나 3단계 33:20 · 상대 0단계')
+        none=comparisons(summarize(metrics([]),1600),summarize(metrics([]),1600),metrics([]),metrics([]))[-1]
+        self.assertEqual((none['verdict'],len(none['rows'])),('none',5))
+        self.assertFalse(any(w in ' '.join(rows+c['rows']) for w in ('용광로','갑옷','거푸집','궁사 공격')))
 
     def test_cards_carry_the_two_numbers_side_by_side(self):
         # 12-04 (user): the boxes were busy; the screen shows my number and theirs in two columns

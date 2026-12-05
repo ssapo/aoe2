@@ -12,7 +12,30 @@
   const has=(o,k)=>o!=null&&Object.prototype.hasOwnProperty.call(o,k);
   const node=(ref,kind,id)=>ref?.nodes?.[`${kind}${id}`]||null;
   const unitName=(ref,id)=>node(ref,'u',id)?.ko||node(ref,'u',id)?.name||`유닛 ${id}`;
-  const techName=(ref,id)=>node(ref,'t',id)?.ko||node(ref,'t',id)?.name||`기술 ${id}`;
+  // APP-29 (user 12-05): the five blacksmith lines read as a line name + level number, never by tech name
+  const TIER_LINES=[['melee','근접 공격',[67,68,75]],['infantry','보병 방어',[74,76,77]],['cavalry','기병 방어',[81,82,80]],['ranged','원거리 공격',[199,200,201]],['archer','궁사 방어',[211,212,219]]];
+  const TIER_OF=new Map();
+  for(const [key,label,ids] of TIER_LINES)ids.forEach((id,i)=>TIER_OF.set(id,{key,label,level:i+1}));
+  const tierLabel=id=>{const t=TIER_OF.get(Number(id));return t?`${t.label} ${t.level}단계`:null;};
+  // names of a tech list with each blacksmith line once, at its highest level
+  const techNames=(ref,ids)=>{
+    const top=new Map();
+    for(const id of ids){const t=TIER_OF.get(Number(id));if(t)top.set(t.key,Math.max(top.get(t.key)||0,t.level));}
+    const out=[],seen=new Set();
+    for(const id of ids){
+      const t=TIER_OF.get(Number(id));
+      if(!t){out.push(techName(ref,id));continue;}
+      if(!seen.has(t.key)){seen.add(t.key);out.push(`${t.label} ${top.get(t.key)}단계`);}
+    }
+    return out;
+  };
+  // a side's level on each blacksmith line from its research commands before `end`, with the time of the highest tier
+  const tierLevels=(res,end)=>TIER_LINES.map(([key,label])=>{
+    let best=null;
+    for(const r of res||[]){const t=r.kind==='t'?TIER_OF.get(r.id):null;if(t&&t.key===key&&r.at<end&&(!best||t.level>best.level))best={level:t.level,r};}
+    return {key,label,level:best?best.level:0,r:best?best.r:null};
+  });
+  const techName=(ref,id)=>tierLabel(id)||node(ref,'t',id)?.ko||node(ref,'t',id)?.name||`기술 ${id}`;
   const className=(ref,c)=>ref?.armor_classes?.[String(c)]||`방어 클래스 ${c}`;
 
   function lineStatus(civ,chain){
@@ -676,16 +699,18 @@
     // per main unit, the attack (armour) upgrades that apply to it; a side's level = its best-upgraded main unit
     const applied=i=>mains[i].map(r=>statActual(ref,M.sides[i].civ,unitAt(r.chain,st[i]),st[i])?.techs||[]);
     const ap=[applied(0),applied(1)],ups=[];
+    // a unit's level on the attack (armour) line = the highest tier among the upgrades applied to it
+    const tierOf=(t,set)=>Math.max(0,...t.filter(x=>set.has(x)).map(x=>TIER_OF.get(x)?.level||1));
     for(const [kind,set] of [['공격',ATTACK_TECHS],['방어',ARMOUR_TECHS]]){
       if(!mains[0].length||!mains[1].length)continue;
-      const best=ap.map(list=>list.map(t=>t.filter(x=>set.has(x))).sort((x,y)=>y.length-x.length)[0]||[]);
-      if(best[0].length===best[1].length)continue;
-      const hi=best[0].length>best[1].length?0:1,lo=1-hi,extra=best[hi].filter(t=>!best[lo].includes(t)).slice(-(best[hi].length-best[lo].length)).map(t=>techName(ref,t));
-      ups.push(best[lo].length===0?`${kind} 업그레이드(${extra.join('·')})는 ${hi?'상대':'나'}만`:`${kind} 업그레이드는 ${hi?'상대':'내'}가 ${best[hi].length-best[lo].length}단계 더(${extra.join('·')})`);
+      const best=ap.map(list=>Math.max(0,...list.map(t=>tierOf(t,set))));
+      if(best[0]===best[1])continue;
+      const hi=best[0]>best[1]?0:1,lo=1-hi;
+      ups.push(best[lo]===0?`${kind} 업그레이드는 ${hi?'상대':'나'}만(${best[hi]}단계)`:`${kind} 업그레이드는 ${hi?'상대':'내'}가 ${best[hi]-best[lo]}단계 더(나 ${best[0]} · 상대 ${best[1]}단계)`);
     }
     const more=n[0]>n[1]?0:1,ahead=[];
     for(const [,set] of [['공격',ATTACK_TECHS],['방어',ARMOUR_TECHS]]){
-      const best=ap.map(list=>Math.max(0,...list.map(t=>t.filter(x=>set.has(x)).length)));
+      const best=ap.map(list=>Math.max(0,...list.map(t=>tierOf(t,set))));
       if(best[0]!==best[1])ahead.push(best[0]>best[1]?0:1);
     }
     const big=mains[0][0]&&mains[1][0]?linePair(ref,M,mains[0][0],mains[1][0],end,end):null;
@@ -718,14 +743,14 @@
     const who=mineWins?`내 ${U}`:`상대 ${V}`,whoWord=mineWins?U:V;
     const bonus=bonusOf(p)>0?` · 한 대당 +${bonusOf(p)} 추가 피해(${className(ref,p.bonus.parts[0].cls)})`:'';
     const why=Math.pow(2,e)<1.15?'같은 자원 1:1이면 거의 비슷':`같은 자원 1:1이면 ${who}${josa(whoWord,'이','가')} ${times(e)}배 유리${bonus}`;
-    const ups=s=>(s?.techs||[]).map(t=>techName(ref,t));
+    const ups=s=>techNames(ref,s?.techs||[]);
     const side=(label,id,s)=>`${label}: ${statsLine(ref,id,s)}${ups(s).length?` — ${ups(s).join('·')}`:' — 업그레이드 없음'}${s?.civSteps?' (문명 보너스 포함)':''}`;
     const tip=[mineWins?pairTip(ref,x.u,x.v,p,'mine'):pairTip(ref,x.v,x.u,p,'theirs'),
       `기준: 나 ${mmss(x.tm)} · 상대 ${mmss(x.tt)}까지 낸 연구 명령`,side(`내 ${U}`,x.u,x.SU),side(`상대 ${V}`,x.v,x.SV),
       `생산 명령 나 ${x.mine.n} · 상대 ${x.theirs.n}`,'연구는 명령 시각 기준(완료 시각은 리플에 없음), 컨트롤·진형·병력 수는 제외'].join('\n');
     return line(mineWins?'mc-win':'mc-lose',pairVisual(ref,x.u,'mine',x.v,p,!mineWins),`${U} vs ${V}`,why,tip);
   }
-  function upgradeTable(ref,ra,rb){
+  function upgradeTable(ref,ra,rb,all){
     const empty=!ra.length&&!rb.length?'<p class="compact-note">이 구간 연구 명령 없음</p>':'';
     const chip=(r,side)=>{
       const nm=r.kind==='u'?unitName(ref,r.id):r.kind==='t'?techName(ref,r.id):r.label;
@@ -737,8 +762,18 @@
     };
     const cell=(xs,side)=>xs.length?`<span class="mu-chain">${xs.map(r=>chip(r,side)).join('')}</span>`:'<span class="matchup-none">—</span>';
     // every group row in every match (APP-20); an empty side shows a dash
-    const rows=UP_GROUPS.map(([g,label])=>{
-      const a=ra.filter(r=>r.group===g),b=rb.filter(r=>r.group===g);
+    // APP-29: the blacksmith lines are five fixed rows — the level reached by the end of this span on both sides
+    // (0단계 when none), with the command time of the latest tier as the small value
+    const tierCell=(t,side)=>{
+      if(!t.r)return `<span class="mc-up mc-tier mc-tier0" tabindex="0" data-tip="${esc(`${SIDE_KO[side]} ${t.label} 0단계 — 이때까지 연구 명령 없음`)}"><b>0단계</b></span>`;
+      const tip=`${SIDE_KO[side]} ${t.label} ${t.level}단계 · ${mmss(t.r.at)}\n마지막 단계의 연구 명령 시각(완료 아님)`;
+      return `<span class="mc-up mc-tier" tabindex="0" data-tip="${esc(tip)}">${icon(ref,'t',t.r.id,{side,noTip:true})}<b>${t.level}단계</b><small>${mmss(t.r.at)}</small></span>`;
+    };
+    const ta=tierLevels(all?.res?.[0]||ra,all?.end?.[0]??Infinity),tb=tierLevels(all?.res?.[1]||rb,all?.end?.[1]??Infinity);
+    const tiers=TIER_LINES.map(([key,label],i)=>`<tr data-tier="${key}"><th scope="row">${esc(label)}</th><td>${tierCell(ta[i],'mine')}</td><td>${tierCell(tb[i],'theirs')}</td></tr>`).join('');
+    const inGroup=(r,g)=>r.kind==='t'&&TIER_OF.has(r.id)?false:(r.group==='smith'?'mil':r.group)===g;
+    const rows=tiers+UP_GROUPS.filter(([g])=>g!=='smith').map(([g,label])=>{
+      const a=ra.filter(r=>inGroup(r,g)),b=rb.filter(r=>inGroup(r,g));
       return `<tr><th scope="row">${esc(label)}</th><td>${cell(a,'mine')}</td><td>${cell(b,'theirs')}</td></tr>`;
     }).join('');
     return `${empty}<div class="table-scroll"><table class="timeline matchup-table matchup-grid mc-uptable"><thead><tr><th scope="col"></th><th scope="col">나</th><th scope="col">상대</th></tr></thead><tbody>${rows}</tbody></table></div>`;
@@ -822,9 +857,9 @@
     const pairs=`<div class="mc-pairs" data-section="mc-pairs"><h5 class="mc-subhead">주력끼리 1:1 — 그때까지 실제로 낸 업그레이드로</h5>${V.pairs.length?`<div class="mc-lines">${V.pairs.map(x=>pairLine(ref,x)).join('')}</div>`:noneP(why)}</div>`;
     const prods=`<div class="mc-prods" data-section="mc-prods">${prodRow(ref,'mine',V.pa,V.wa,sa)+prodRow(ref,'theirs',V.pb,V.wb,sb)}</div>`;
     const box=g?gapBox(ref,M,V,g,opt):plainBox(ref,V,age,V.pairs.length>0);
-    const details=`<details class="matchup-more mc-agemore" data-section="mc-upgrades"><summary>${esc(upSummary)}</summary>${upgradeTable(ref,V.ra,V.rb)}`
+    const details=`<details class="matchup-more mc-agemore" data-section="mc-upgrades"><summary>${esc(upSummary)}</summary>${upgradeTable(ref,V.ra,V.rb,{res:[a.res,b.res],end:[V.wa?V.wa[1]:Infinity,V.wb?V.wb[1]:Infinity]})}`
       +(age==='all'?`<h4 class="matchup-heading">5분 단위 생산 명령</h4>${bandTable(ref,M)}`:'')
-      +'<p class="compact-note">아이콘 아래 = 연구 명령 시각(완료 아님). 같은 연구를 몇 초 안에 다시 누른 것은 한 번으로, 한참 뒤 다시 누른 것은 앞 명령이 취소된 것으로 보고 마지막 시각을 써요. 무료로 받는 기술은 명령이 없어 빠져요.</p></details>';
+      +'<p class="compact-note">공격·방어 다섯 줄 = 이 구간 끝까지 올린 단계(0~3)와 마지막 단계의 명령 시각. 아이콘 아래 = 연구 명령 시각(완료 아님). 같은 연구를 몇 초 안에 다시 누른 것은 한 번으로, 한참 뒤 다시 누른 것은 앞 명령이 취소된 것으로 보고 마지막 시각을 써요. 무료로 받는 기술은 명령이 없어 빠져요.</p></details>';
     return section('mc-army','⚔',title,`<p class="mc-when">${esc(when)} · 명령 기준</p>`+box+prods+pairs+details);
   }
   // ctx (from context()): open = the age this match spent longest in, spent = seconds, made = orders per age
@@ -995,6 +1030,6 @@
     return `<section class="civ-matchup" data-section="matchup" data-civ-matchup="${esc(JSON.stringify([mine,theirs,ctx]))}"><div class="summary-label"><span>문명 매치업 및 전략 복기</span></div><p class="compact-note">문명 기술표를 불러오는 중…</p></section>`;
   }
   const api={lineStatus,bonusVs,pair,compare,summary,html,mount,load,linesAt,statAt,boostAt,context,cardHtml,madeByRoot,
-    cleanQueue,cleanResearch,sideState,statActual,produced,armyModel,ageView,flowSentence,armyGap,gapSentence,gapFlow,milTiming,GAP};
+    cleanQueue,cleanResearch,TIER_LINES,tierLevels,techNames,sideState,statActual,produced,armyModel,ageView,flowSentence,armyGap,gapSentence,gapFlow,milTiming,GAP};
   if(typeof module==='object'&&module.exports)module.exports=api;else{global.SSAPOCivMatchup=api;installTips();}
 })(typeof window==='undefined'?globalThis:window);

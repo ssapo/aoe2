@@ -51,7 +51,7 @@
     'Double-Bit Axe':'이중날 도끼','Bow Saw':'활톱','Two-Man Saw':'2인용 톱',
     'Horse Collar':'말 목장','Heavy Plow':'중형 쟁기','Crop Rotation':'윤작',
     'Wheelbarrow':'외바퀴 수레','Hand Cart':'손수레','Gold Mining':'금 채광','Stone Mining':'석재 채광',
-    'Fletching':'궁사 공격 1단계','Bodkin Arrow':'궁사 공격 2단계','Bracer':'궁사 공격 3단계',
+    'Fletching':'원거리 공격 1단계','Bodkin Arrow':'원거리 공격 2단계','Bracer':'원거리 공격 3단계',
     'Forging':'근접 공격 1단계','Iron Casting':'근접 공격 2단계','Blast Furnace':'근접 공격 3단계',
     'Scale Barding Armor':'기병 방어 1단계','Chain Barding Armor':'기병 방어 2단계',
     'Plate Barding Armor':'기병 방어 3단계','Bloodlines':'혈통','Husbandry':'사육술','Ballistics':'탄도학',
@@ -73,8 +73,8 @@
     'Fishing Ship':'어선','Transport Ship':'수송선','Trade Cog':'무역선','Galley':'갤리선','Fire Galley':'화공 갤리선','Demolition Ship':'폭파선',
     'Watch Tower':'망루','Outpost':'감시 초소','Gate':'성문','Palisade Gate':'나무 성문','Krepost':'크레포스트',
     'Fortified Wall':'대형 성벽',
-    'Padded Archer Armor':'패드 궁사 갑옷','Leather Archer Armor':'가죽 궁사 갑옷','Ring Archer Armor':'링 궁사 갑옷',
-    'Scale Mail Armor':'비늘 갑옷','Chain Mail Armor':'체인 갑옷','Plate Mail Armor':'금속 갑옷',
+    'Padded Archer Armor':'궁사 방어 1단계','Leather Archer Armor':'궁사 방어 2단계','Ring Archer Armor':'궁사 방어 3단계',
+    'Scale Mail Armor':'보병 방어 1단계','Chain Mail Armor':'보병 방어 2단계','Plate Mail Armor':'보병 방어 3단계',
     'Gold Shaft Mining':'금 수직갱 채광','Stone Shaft Mining':'석재 수직갱 채광',
     'Town Watch':'마을 감시','Town Patrol':'마을 순찰','Thumb Ring':'손가락 보호대','Squires':'종자','Yeomen':'요먼',
     'Arson':'방화','Chemistry':'화학','Conscription':'징병','Treadmill Crane':'기중기','Fervor':'신앙심',
@@ -509,7 +509,7 @@
         `봉건 ${Math.round(f1-f2)}초 뒤 → 성주 ${Math.round(c2-c1)}초 앞`,
         `${compareArrivals?'시대 도달 알림':'전환 명령'} 기준. 상대의 병력·경제 투자 차이와 함께 복기.`);
     }
-    const combatTechs={'Scale Barding Armor':'기병 방어 1단계','Chain Barding Armor':'기병 방어 2단계','Plate Barding Armor':'기병 방어 3단계','Fletching':'궁사 공격 1단계','Bodkin Arrow':'궁사 공격 2단계','Bracer':'궁사 공격 3단계','Forging':'근접 공격 1단계','Iron Casting':'근접 공격 2단계','Blast Furnace':'근접 공격 3단계','Bloodlines':'혈통','Ballistics':'탄도학'};
+    const combatTechs={'Scale Barding Armor':'기병 방어 1단계','Chain Barding Armor':'기병 방어 2단계','Plate Barding Armor':'기병 방어 3단계','Scale Mail Armor':'보병 방어 1단계','Chain Mail Armor':'보병 방어 2단계','Plate Mail Armor':'보병 방어 3단계','Padded Archer Armor':'궁사 방어 1단계','Leather Archer Armor':'궁사 방어 2단계','Ring Archer Armor':'궁사 방어 3단계','Fletching':'원거리 공격 1단계','Bodkin Arrow':'원거리 공격 2단계','Bracer':'원거리 공격 3단계','Forging':'근접 공격 1단계','Iron Casting':'근접 공격 2단계','Blast Furnace':'근접 공격 3단계','Bloodlines':'혈통','Ballistics':'탄도학'};
     const upgrades=[];
     for(const [tech,label] of Object.entries(combatTechs)){
       const left=mine.first_research_commands?.[tech],right=theirs.first_research_commands?.[tech];
@@ -536,7 +536,9 @@
     const value=(text,who,i)=>`<span class="cmp-value${lead===i?' lead':''}"><small>${who}</small>${esc(text)}</span>`;
     const values=c.mine!=null&&c.theirs!=null?`<div class="cmp-values">${value(c.mine,'나',0)}${value(c.theirs,'상대',1)}</div>`:'<div class="cmp-values"></div>';
     const more=c.evidence||c.rows?.length||c.action;
-    return `<article class="comparison-card cmp-row ${tone[0]}" data-comparison="${esc(c.key)}"><div class="cmp-head"><h4>${esc(c.title)}</h4>${values}<span class="cmp-chip" title="${tone[1]}">${esc(c.headline)}</span></div>${c.insight?`<p class="cmp-insight">${esc(c.insight)}</p>`:''}${more?`<details><summary>근거와 복기 팁</summary>${c.evidence?`<p>${esc(c.evidence)}</p>`:''}${c.rows?.length?`<ul class="comparison-rows">${c.rows.map(r=>`<li>${esc(r)}</li>`).join('')}</ul>`:''}${c.action?`<p class="cmp-tip">${esc(c.action)}</p>`:''}</details>`:''}</article>`;
+    // APP-29: cards saved before 12-05 call the ranged attack line 궁사 공격; the line names are the same everywhere
+    const rowText=r=>c.key==='upgrades'?String(r).replace(/궁사 공격/g,'원거리 공격'):r;
+    return `<article class="comparison-card cmp-row ${tone[0]}" data-comparison="${esc(c.key)}"><div class="cmp-head"><h4>${esc(c.title)}</h4>${values}<span class="cmp-chip" title="${tone[1]}">${esc(c.headline)}</span></div>${c.insight?`<p class="cmp-insight">${esc(c.insight)}</p>`:''}${more?`<details><summary>근거와 복기 팁</summary>${c.evidence?`<p>${esc(c.evidence)}</p>`:''}${c.rows?.length?`<ul class="comparison-rows">${c.rows.map(r=>`<li>${esc(rowText(r))}</li>`).join('')}</ul>`:''}${c.action?`<p class="cmp-tip">${esc(c.action)}</p>`:''}</details>`:''}</article>`;
   }
   function comparisonCards(items) {
     return items.length?items.map(comparisonCard).join(''):'<p class="compact-note">이 시대에 해당하는 비교 카드가 없어요. 전체를 누르면 모두 보여요.</p>';

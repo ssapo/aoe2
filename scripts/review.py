@@ -13,10 +13,15 @@ FIRST_UNIT_FAMILIES = {
     'Spearman': ('spears', '창병'), 'Knight': ('knights', '기사'),
     'Eagle Scout': ('eagles', '독수리 정찰병'), 'Eagle Warrior': ('eagles', '독수리 전사'),
 }
-TECHS = {'Double-Bit Axe': '이중날 도끼', 'Bow Saw': '활톱', 'Wheelbarrow': '외바퀴 수레',
-         'Hand Cart': '손수레', 'Scale Barding Armor': '기병 방어 1단계', 'Chain Barding Armor': '기병 방어 2단계',
-         'Forging': '근접 공격 1단계', 'Iron Casting': '근접 공격 2단계', 'Fletching': '궁사 공격 1단계',
-         'Bodkin Arrow': '궁사 공격 2단계', 'Bloodlines': '혈통', 'Husbandry': '사육술', 'Ballistics': '탄도학'}
+# APP-29 (user 12-05): the five blacksmith lines are shown as a line name + level number, never by tech name
+TIERS = [('근접 공격', ('Forging', 'Iron Casting', 'Blast Furnace')),
+         ('보병 방어', ('Scale Mail Armor', 'Chain Mail Armor', 'Plate Mail Armor')),
+         ('기병 방어', ('Scale Barding Armor', 'Chain Barding Armor', 'Plate Barding Armor')),
+         ('원거리 공격', ('Fletching', 'Bodkin Arrow', 'Bracer')),
+         ('궁사 방어', ('Padded Archer Armor', 'Leather Archer Armor', 'Ring Archer Armor'))]
+TIER_TECHS = {tech: f'{label} {i}단계' for label, techs in TIERS for i, tech in enumerate(techs, 1)}
+TECHS = {'Double-Bit Axe': '이중날 도끼', 'Bow Saw': '활톱', 'Wheelbarrow': '외바퀴 수레', 'Hand Cart': '손수레',
+         **TIER_TECHS, 'Bloodlines': '혈통', 'Husbandry': '사육술', 'Ballistics': '탄도학'}
 
 
 def clock(t):
@@ -298,9 +303,19 @@ def comparisons(mine, theirs, my_metrics, their_metrics, housing=None):
         key, stage, title = 'upgrades', '전체', '업그레이드'
         ma, mb = my_metrics.get('first_research_commands') or {}, their_metrics.get('first_research_commands') or {}
         shared = sorted((ma[t], t) for t in TECHS if ma.get(t) is not None and mb.get(t) is not None)
-        only_mine = [TECHS[t] for t in TECHS if ma.get(t) is not None and mb.get(t) is None]
-        only_theirs = [TECHS[t] for t in TECHS if mb.get(t) is not None and ma.get(t) is None]
-        rows, me_first, them_first = [], 0, 0
+        # the blacksmith lines: both sides' level side by side in every match, with when the latest tier was pressed
+        def level(m, techs):
+            got = [(i, m[t]) for i, t in enumerate(techs, 1) if m.get(t) is not None]
+            return max(got) if got else (0, None)
+        def side(m, techs):
+            n, at = level(m, techs)
+            return f'{n}단계' + (f' {clock(at)}' if at is not None else '')
+        tier_rows = [f'{label}: 나 {side(ma, techs)} · 상대 {side(mb, techs)}' for label, techs in TIERS]
+        other = [t for t in TECHS if t not in TIER_TECHS]
+        only_mine = [TECHS[t] for t in other if ma.get(t) is not None and mb.get(t) is None]
+        only_theirs = [TECHS[t] for t in other if mb.get(t) is not None and ma.get(t) is None]
+        any_tier = any(m.get(t) is not None for m in (ma, mb) for t in TIER_TECHS)
+        rows, me_first, them_first = list(tier_rows), 0, 0
         for _, t in shared:
             a, b = ma[t], mb[t]
             if abs(a - b) < 60:
@@ -312,9 +327,10 @@ def comparisons(mine, theirs, my_metrics, their_metrics, housing=None):
         if only_theirs:
             rows.append('상대만 누름: ' + ', '.join(only_theirs))
         action = '이 업그레이드가 필요한 병력으로 언제 싸웠는지 보세요. 연구가 끝나기 전에 교전했는지도 확인해 보세요.'
-        evidence = '경제·전투 업그레이드 13개의 연구를 누른 시각이에요. 1분 넘게 차이 난 것만 적어요.'
-        if not shared and not only_mine and not only_theirs:
-            return add(key, stage, title, 'none', '둘 다 누른 업그레이드가 없어요', evidence)
+        evidence = (f'경제·전투 업그레이드 {len(TECHS)}개의 연구를 누른 시각이에요. 공격·방어 다섯 줄은 양쪽 단계(0~3)와 '
+                    '마지막 단계를 누른 시각, 그 아래는 1분 넘게 차이 난 것만 적어요.')
+        if not shared and not only_mine and not only_theirs and not any_tier:
+            return add(key, stage, title, 'none', '둘 다 누른 업그레이드가 없어요', evidence, rows=rows)
         if not me_first and not them_first:
             headline = '같이 누른 업그레이드는 모두 1분 안쪽 차이' if shared else '같이 누른 업그레이드가 없어요'
             return add(key, stage, title, 'even', headline, evidence, '', action, rows)
@@ -399,7 +415,7 @@ def enrich_report(report):
                       'action':'같은 맵과 빌드로 초반만 세 번 연습해 보세요. 주민 생산, 베틀, 건물 순서를 적어두면 어디서 늦어지는지 찾기 쉬워요.'}
         # revision 3 (12-04): one list of comparison cards, each told once; the per-player lists stay as empty
         # keys for readers of the old shape
-        analysis['review']={'revision':4,'own':a,'opponent':b,'comparisons':comparisons(a,b,mine,theirs,analysis.get('housing')),
+        analysis['review']={'revision':5,'own':a,'opponent':b,'comparisons':comparisons(a,b,mine,theirs,analysis.get('housing')),
                             'own_findings':[],'opponent_findings':[],'personal_benchmarks':benchmarks,'practice':practice,
                             'benchmark_basis':'same_map_civilization_inferred_opening_prior_up_to_10_matches_min_3',
                             'limits':['주민·군사 수량은 생산 지시량. 실제 생산·생존 수가 아님.',
