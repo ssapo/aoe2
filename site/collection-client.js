@@ -24,7 +24,9 @@
   const total=Number(p.total)||0,current=Number(p.current)||0;
   if(['download','analyse','engine'].includes(p.stage)&&total>0)parts.push(current+'/'+total);
   if(['analyse','engine'].includes(p.stage)&&Number.isInteger(p.match_id))parts.push('#'+p.match_id);
-  const fraction=Number.isFinite(p.fraction)?Math.min(1,Math.max(0,p.fraction)):null;
+  // the collector is done but the result is still on its way to this page: not 100% yet
+  if(p.stage==='done')parts[0]='결과를 불러오는 중';
+  const fraction=Number.isFinite(p.fraction)?Math.min(p.stage==='done'?.97:1,Math.max(0,p.fraction)):null;
   return {...base,step,done:step===null?1:step,fraction,title:parts.join(' · '),hint:p.stage==='queued'?'앞선 수집이 끝나면 바로 시작해요.':'완료되면 이 화면에 결과를 표시해요.'};
  }
  function createClient({fetch:request=root.fetch.bind(root),onState,applyReport,wait=ms=>new Promise(r=>setTimeout(r,ms)),now=Date.now}){

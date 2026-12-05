@@ -63,6 +63,7 @@ test('stage lines, steps and the cold start line',()=>{
  assert.equal(view('running',{progress:{stage:'listing',label:'경기 목록 받는 중',current:0,total:0,fraction:0}}).title,'경기 목록 받는 중');
  const save=view('running',{progress:{stage:'save',label:'저장 중',current:2,total:2,fraction:.95}});assert.equal(save.title,'저장 중');assert.equal(save.step,4);
  assert.equal(view('running',{progress:{stage:'analyse',label:'분석 중',fraction:9}}).fraction,1);
+ const arriving=view('running',{progress:{stage:'done',label:'완료',current:2,total:2,fraction:1}});assert.equal(arriving.title,'결과를 불러오는 중');assert.equal(arriving.fraction,.97);assert.equal(arriving.step,4);
  const unknown=view('running',{progress:{stage:'constructor',fraction:.3}});assert.equal(unknown.step,null);assert.equal(unknown.title,'수집 중');
  const done=view('complete',{shared:'requested'});assert.equal(done.fraction,1);assert.equal(done.done,5);assert.equal(done.tone,'updated');assert.match(done.hint,/공개 수집을 요청/);
  const failed=view('failed',{message:'다른 수집을 진행 중이에요.',last:analyse});

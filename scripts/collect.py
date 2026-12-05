@@ -29,8 +29,9 @@ PROGRESS_STAGES = {
     'wrapup': '문명·상대 ELO 확인 중', 'save': '저장 중', 'done': '완료',
 }
 # Share of the run reached when a stage starts: the match list is one request (5%), the matches analysed in
-# this run share 80% equally, the replay-header and rating look-ups after them 10%, writing the report 5%.
-PROGRESS_LISTING_END, PROGRESS_MATCHES_END, PROGRESS_WRAPUP_END = 0.05, 0.85, 0.95
+# this run share 60% equally, the replay-header and rating look-ups after them 10%, building and writing the
+# report 25% (measured on the Render server 2026-12-05: about 32 s analysing, 3 s look-ups, 18 s saving).
+PROGRESS_LISTING_END, PROGRESS_MATCHES_END, PROGRESS_WRAPUP_END = 0.05, 0.65, 0.75
 # Inside one match: download, then parsing and the analyses, then (only where an engine is present) the engine.
 PROGRESS_IN_MATCH = {'download': 0.0, 'analyse': 0.3, 'engine': 0.6}
 
@@ -682,6 +683,9 @@ def upgrade_analysis(row, existing, match, own_id):
 def planned_matches(pending, old, config, own_id, budget, spare):
     """How many matches this run will analyse - for the progress display only (an estimate from the same
     conditions as the loop in main; Progress raises it if more are started)."""
+    def retries_left(row):  # as upgrade_analysis: three tries per analysis revision
+        state = row.get('analysis_upgrade', {})
+        return (state.get('attempts', 0) if state.get('revision') == ANALYSIS_REVISION else 0) < 3
     fresh = outdated = 0
     listed = set()
     for match in pending:
@@ -694,11 +698,11 @@ def planned_matches(pending, old, config, own_id, budget, spare):
         listed.add(key)
         existing = old.get(key, {})
         if existing.get('analysis_status') == 'complete':
-            outdated += bool(needs_upgrade(existing.get('analysis'), key))
+            outdated += bool(needs_upgrade(existing.get('analysis'), key)) and retries_left(existing)
         elif existing.get('attempts', 0) < 3:
             fresh += 1
     outdated += sum(1 for row in old.values() if row['id'] not in listed and row.get('analysis_status') == 'complete'
-                    and needs_upgrade(row.get('analysis'), row['id']))
+                    and needs_upgrade(row.get('analysis'), row['id']) and retries_left(row))
     fresh = min(fresh, budget)
     return fresh + min(outdated, budget - fresh + spare)
 
