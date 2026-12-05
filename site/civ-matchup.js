@@ -14,8 +14,11 @@
   const unitName=(ref,id)=>node(ref,'u',id)?.ko||node(ref,'u',id)?.name||`유닛 ${id}`;
   // APP-29 (user 12-05): the five blacksmith lines read as a line name + level number, never by tech name
   const TIER_LINES=[['melee','근접 공격',[67,68,75]],['infantry','보병 방어',[74,76,77]],['cavalry','기병 방어',[81,82,80]],['ranged','원거리 공격',[199,200,201]],['archer','궁사 방어',[211,212,219]]];
+  // APP-29 follow-up (user 12-05 "경제는 똑같이 숫자로, 병사는 놉"): the five economy lines read the same way (tier order =
+  // the ages of the techs in civ-reference.json); unit-line upgrades, Loom, Town Watch and unique techs keep their names
+  const ECO_LINES=[['wood','나무',[202,203,221]],['farm','농장',[14,13,12]],['gold','금 채광',[55,182]],['stone','돌 채광',[278,279]],['cart','수레',[213,249]]];
   const TIER_OF=new Map();
-  for(const [key,label,ids] of TIER_LINES)ids.forEach((id,i)=>TIER_OF.set(id,{key,label,level:i+1}));
+  for(const [key,label,ids] of [...TIER_LINES,...ECO_LINES])ids.forEach((id,i)=>TIER_OF.set(id,{key,label,level:i+1}));
   const tierLabel=id=>{const t=TIER_OF.get(Number(id));return t?`${t.label} ${t.level}단계`:null;};
   // names of a tech list with each blacksmith line once, at its highest level
   const techNames=(ref,ids)=>{
@@ -30,7 +33,7 @@
     return out;
   };
   // a side's level on each blacksmith line from its research commands before `end`, with the time of the highest tier
-  const tierLevels=(res,end)=>TIER_LINES.map(([key,label])=>{
+  const tierLevels=(res,end,lines=TIER_LINES)=>lines.map(([key,label])=>{
     let best=null;
     for(const r of res||[]){const t=r.kind==='t'?TIER_OF.get(r.id):null;if(t&&t.key===key&&r.at<end&&(!best||t.level>best.level))best={level:t.level,r};}
     return {key,label,level:best?best.level:0,r:best?best.r:null};
@@ -769,8 +772,14 @@
       const tip=`${SIDE_KO[side]} ${t.label} ${t.level}단계 · ${mmss(t.r.at)}\n마지막 단계의 연구 명령 시각(완료 아님)`;
       return `<span class="mc-up mc-tier" tabindex="0" data-tip="${esc(tip)}">${icon(ref,'t',t.r.id,{side,noTip:true})}<b>${t.level}단계</b><small>${mmss(t.r.at)}</small></span>`;
     };
-    const ta=tierLevels(all?.res?.[0]||ra,all?.end?.[0]??Infinity),tb=tierLevels(all?.res?.[1]||rb,all?.end?.[1]??Infinity);
-    const tiers=TIER_LINES.map(([key,label],i)=>`<tr data-tier="${key}"><th scope="row">${esc(label)}</th><td>${tierCell(ta[i],'mine')}</td><td>${tierCell(tb[i],'theirs')}</td></tr>`).join('');
+    // follow-up: the five economy lines the same way, as their own group under the battle rows
+    const R=[all?.res?.[0]||ra,all?.res?.[1]||rb],E=[all?.end?.[0]??Infinity,all?.end?.[1]??Infinity];
+    const tierRows=lines=>{
+      const ta=tierLevels(R[0],E[0],lines),tb=tierLevels(R[1],E[1],lines);
+      return lines.map(([key,label],i)=>`<tr data-tier="${key}"><th scope="row">${esc(label)}</th><td>${tierCell(ta[i],'mine')}</td><td>${tierCell(tb[i],'theirs')}</td></tr>`).join('');
+    };
+    const head=t=>`<tr class="mc-upgroup"><th scope="colgroup" colspan="3">${t}</th></tr>`;
+    const tiers=head('전투')+tierRows(TIER_LINES)+head('경제')+tierRows(ECO_LINES)+head('그 밖의 연구');
     const inGroup=(r,g)=>r.kind==='t'&&TIER_OF.has(r.id)?false:(r.group==='smith'?'mil':r.group)===g;
     const rows=tiers+UP_GROUPS.filter(([g])=>g!=='smith').map(([g,label])=>{
       const a=ra.filter(r=>inGroup(r,g)),b=rb.filter(r=>inGroup(r,g));
@@ -859,7 +868,7 @@
     const box=g?gapBox(ref,M,V,g,opt):plainBox(ref,V,age,V.pairs.length>0);
     const details=`<details class="matchup-more mc-agemore" data-section="mc-upgrades"><summary>${esc(upSummary)}</summary>${upgradeTable(ref,V.ra,V.rb,{res:[a.res,b.res],end:[V.wa?V.wa[1]:Infinity,V.wb?V.wb[1]:Infinity]})}`
       +(age==='all'?`<h4 class="matchup-heading">5분 단위 생산 명령</h4>${bandTable(ref,M)}`:'')
-      +'<p class="compact-note">공격·방어 다섯 줄 = 이 구간 끝까지 올린 단계(0~3)와 마지막 단계의 명령 시각. 아이콘 아래 = 연구 명령 시각(완료 아님). 같은 연구를 몇 초 안에 다시 누른 것은 한 번으로, 한참 뒤 다시 누른 것은 앞 명령이 취소된 것으로 보고 마지막 시각을 써요. 무료로 받는 기술은 명령이 없어 빠져요.</p></details>';
+      +'<p class="compact-note">전투·경제 열 줄 = 이 구간 끝까지 올린 단계(전투·나무·농장 0~3, 금·돌 채광·수레 0~2)와 그 단계의 명령 시각. 유닛 계열 승급·베틀·고유 기술은 이름 그대로, 아이콘 아래 = 연구 명령 시각(완료 아님). 시각 규칙(복기 카드와 같음): 같은 연구를 몇 초 안에 다시 누른 것은 한 번으로, 한참 뒤 다시 누른 것은 앞 명령이 취소된 것으로 보고 마지막 명령 시각을 써요. 문명이 무료로 받는 기술은 명령이 없어 빠져요(그 줄은 실제보다 낮은 단계로 보일 수 있음).</p></details>';
     return section('mc-army','⚔',title,`<p class="mc-when">${esc(when)} · 명령 기준</p>`+box+prods+pairs+details);
   }
   // ctx (from context()): open = the age this match spent longest in, spent = seconds, made = orders per age
@@ -1030,6 +1039,6 @@
     return `<section class="civ-matchup" data-section="matchup" data-civ-matchup="${esc(JSON.stringify([mine,theirs,ctx]))}"><div class="summary-label"><span>문명 매치업 및 전략 복기</span></div><p class="compact-note">문명 기술표를 불러오는 중…</p></section>`;
   }
   const api={lineStatus,bonusVs,pair,compare,summary,html,mount,load,linesAt,statAt,boostAt,context,cardHtml,madeByRoot,
-    cleanQueue,cleanResearch,TIER_LINES,tierLevels,techNames,sideState,statActual,produced,armyModel,ageView,flowSentence,armyGap,gapSentence,gapFlow,milTiming,GAP};
+    cleanQueue,cleanResearch,TIER_LINES,ECO_LINES,tierLevels,techNames,sideState,statActual,produced,armyModel,ageView,flowSentence,armyGap,gapSentence,gapFlow,milTiming,GAP};
   if(typeof module==='object'&&module.exports)module.exports=api;else{global.SSAPOCivMatchup=api;installTips();}
 })(typeof window==='undefined'?globalThis:window);

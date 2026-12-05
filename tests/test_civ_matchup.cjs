@@ -369,6 +369,29 @@ test('actual armies per age: both sides, main-line pairs at the upgrades each ha
   const lv=cm.tierLevels(M.sides[1].res,2000);assert.deepStrictEqual(lv.map(t=>t.level),[1,0,0,0,0]);
   assert.deepStrictEqual(cm.techNames(ref,[67,68,81,435]).slice(0,2),['근접 공격 2단계','기병 방어 1단계']);
 });
+test('economy upgrade lines read as level numbers like the blacksmith lines; unit lines keep names',()=>{
+  const m=franksBulgarians();
+  m.mine.full_timeline.push(R(722,'Double-Bit Axe'),R(1092,'Wheelbarrow'),R(1301,'Gold Mining'),R(1790,'Gold Shaft Mining'),R(1829,'Hand Cart'));
+  m.theirs.full_timeline.push(R(603,'Double-Bit Axe'),R(1317,'Stone Mining'),R(1420,'Bow Saw'),R(1612,'Horse Collar'),R(1700,'Horse Collar'));
+  const ctx=cm.context(m),M=cm.armyModel(ref,['Franks','Bulgarians'],ctx.army),html=cm.html(ref,'Franks','Bulgarians',ctx);
+  // every economy tech of the five lines is in the game data, tiers in age order
+  for(const [,,ids] of cm.ECO_LINES){const ages=ids.map(id=>ref.nodes[`t${id}`].age);assert.deepStrictEqual(ages,[...ages].sort());assert.strictEqual(new Set(ages).size,ids.length);}
+  assert.deepStrictEqual(cm.ECO_LINES.map(l=>[l[1],l[2].length]),[['나무',3],['농장',3],['금 채광',2],['돌 채광',2],['수레',2]]);
+  for(const k of ['melee','infantry','cavalry','ranged','archer','wood','farm','gold','stone','cart'])assert.strictEqual(html.split(`<tr data-tier="${k}">`).length-1,4,k);
+  for(const g of ['전투','경제','그 밖의 연구'])assert.strictEqual(html.split(`<tr class="mc-upgroup"><th scope="colgroup" colspan="3">${g}</th></tr>`).length-1,4,g);
+  assert.ok(html.indexOf('data-tier="archer"')<html.indexOf('data-tier="wood"'));
+  assert.ok(html.includes('내 금 채광 2단계 · 29:50')&&html.includes('내 수레 2단계 · 30:29')&&html.includes('상대 나무 2단계 · 23:40')&&html.includes('상대 돌 채광 1단계 · 21:57'));
+  // pressed again 88 seconds later: the last command counts (same rule as the review card)
+  assert.ok(html.includes('상대 농장 1단계 · 28:20')&&!html.includes('26:52'));
+  assert.ok(html.includes('내 농장 0단계 — 이때까지 연구 명령 없음'));
+  const text=html.replace(/<img[^>]*>/g,'');
+  assert.ok(!/이중날|활톱|2인용 톱|말 목장|쟁기|윤작|수직갱|석재 채광|외바퀴|손수레|Double-Bit|Bow Saw|Wheelbarrow|Hand Cart|Horse Collar|Gold Mining|Stone Mining/.test(text),text.match(/.{30}(이중날|활톱|목장|쟁기|윤작|수직갱|석재|외바퀴|손수레).{30}/)?.[0]);
+  assert.ok(text.includes('장창병'));
+  // cumulative by the end of the span
+  assert.deepStrictEqual(cm.tierLevels(M.sides[0].res,1200,cm.ECO_LINES).map(t=>t.level),[1,0,0,0,1]);
+  assert.deepStrictEqual(cm.tierLevels(M.sides[0].res,Infinity,cm.ECO_LINES).map(t=>t.level),[1,0,2,0,2]);
+  assert.deepStrictEqual(cm.tierLevels(M.sides[1].res,Infinity,cm.ECO_LINES).map(t=>t.level),[2,1,0,1,0]);
+});
 test('no timeline: the actual-army block, the "전체" tab and the flow line stay with the reason (APP-20)',()=>{
   const ctx=cm.context({duration:2000,mine:reached(500,1300),theirs:reached(510,1290)});
   assert.ok(!ctx?.army);

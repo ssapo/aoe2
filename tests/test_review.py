@@ -144,16 +144,31 @@ class ReviewTests(unittest.TestCase):
         c=comparisons(summarize(m,1600),summarize(o,1600),m,o)[-1]
         self.assertEqual((c['verdict'],c['headline']),('ahead','내가 먼저 1개 · 상대가 먼저 0개'))
         # APP-29: the five blacksmith lines as line name + level for both sides, in every match; no tech names
-        self.assertEqual(c['rows'],['근접 공격: 나 0단계 · 상대 1단계 16:40','보병 방어: 나 0단계 · 상대 0단계','기병 방어: 나 0단계 · 상대 0단계',
+        self.assertEqual(c['rows'],['전투','근접 공격: 나 0단계 · 상대 1단계 16:40','보병 방어: 나 0단계 · 상대 0단계','기병 방어: 나 0단계 · 상대 0단계',
             '원거리 공격: 나 1단계 11:40 · 상대 1단계 15:00','궁사 방어: 나 0단계 · 상대 0단계',
+            '경제','나무: 나 0단계 · 상대 0단계','농장: 나 0단계 · 상대 0단계','금 채광: 나 0단계 · 상대 0단계','돌 채광: 나 0단계 · 상대 0단계',
+            '수레: 나 1단계 13:20 · 상대 1단계 13:50',
             '원거리 공격 1단계: 내가 3분 20초 먼저 (나 11:40 봉건 · 상대 15:00 봉건)','나만 누름: 혈통'])
         m2=metrics([],first_research_commands={'Forging':600,'Iron Casting':1390,'Ring Archer Armor':2000})
         rows=comparisons(summarize(m2,2100),summarize(o,2100),m2,o)[-1]['rows']
-        self.assertEqual(rows[0],'근접 공격: 나 2단계 23:10 · 상대 1단계 16:40')
-        self.assertEqual(rows[4],'궁사 방어: 나 3단계 33:20 · 상대 0단계')
+        self.assertEqual(rows[1],'근접 공격: 나 2단계 23:10 · 상대 1단계 16:40')
+        self.assertEqual(rows[5],'궁사 방어: 나 3단계 33:20 · 상대 0단계')
         none=comparisons(summarize(metrics([]),1600),summarize(metrics([]),1600),metrics([]),metrics([]))[-1]
-        self.assertEqual((none['verdict'],len(none['rows'])),('none',5))
+        self.assertEqual((none['verdict'],len(none['rows'])),('none',12))
         self.assertFalse(any(w in ' '.join(rows+c['rows']) for w in ('용광로','갑옷','거푸집','궁사 공격')))
+        # follow-up: economy lines as level numbers too (unit-line upgrades keep names), and one time rule with the
+        # matchup card: a research pressed again well after the first press counts at the last press
+        R=lambda t,label:event(t,label,kind='RESEARCH')
+        m3=metrics([R(700,'Double-Bit Axe'),R(1300,'Gold Mining'),R(1800,'Gold Shaft Mining'),R(1207,'Forging'),R(1209,'Forging'),R(1374,'Forging'),R(1500,'Hand Cart')],
+                   first_research_commands={'Double-Bit Axe':700,'Gold Mining':1300,'Gold Shaft Mining':1800,'Forging':1207,'Hand Cart':1500})
+        o3=metrics([R(600,'Double-Bit Axe'),R(1400,'Bow Saw'),R(1600,'Horse Collar'),R(1320,'Stone Mining')])
+        c3=comparisons(summarize(m3,2100),summarize(o3,2100),m3,o3)[-1]
+        self.assertEqual(c3['rows'][:12],['전투','근접 공격: 나 1단계 22:54 · 상대 0단계','보병 방어: 나 0단계 · 상대 0단계','기병 방어: 나 0단계 · 상대 0단계',
+            '원거리 공격: 나 0단계 · 상대 0단계','궁사 방어: 나 0단계 · 상대 0단계',
+            '경제','나무: 나 1단계 11:40 · 상대 2단계 23:20','농장: 나 0단계 · 상대 1단계 26:40','금 채광: 나 2단계 30:00 · 상대 0단계',
+            '돌 채광: 나 0단계 · 상대 1단계 22:00','수레: 나 2단계 25:00 · 상대 0단계'])
+        self.assertEqual(c3['rows'][12:],['나무 1단계: 상대가 1분 40초 먼저 (나 11:40 봉건 · 상대 10:00 봉건)'])
+        self.assertFalse(any(w in ' '.join(c3['rows']+[c3['evidence']]) for w in ('도끼','활톱','쟁기','목장','수직갱','손수레','외바퀴','석재')))
 
     def test_cards_carry_the_two_numbers_side_by_side(self):
         # 12-04 (user): the boxes were busy; the screen shows my number and theirs in two columns

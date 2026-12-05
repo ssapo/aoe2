@@ -48,9 +48,9 @@
     'Mining Camp':'채광 캠프','Barracks':'보병 양성소','Archery Range':'궁사 양성소','Stable':'기병 양성소',
     'Blacksmith':'대장간','Market':'시장','Monastery':'수도원','Siege Workshop':'공성 무기 제조소',
     'Castle':'성','University':'대학','Dock':'항구','Loom':'베틀',
-    'Double-Bit Axe':'이중날 도끼','Bow Saw':'활톱','Two-Man Saw':'2인용 톱',
-    'Horse Collar':'말 목장','Heavy Plow':'중형 쟁기','Crop Rotation':'윤작',
-    'Wheelbarrow':'외바퀴 수레','Hand Cart':'손수레','Gold Mining':'금 채광','Stone Mining':'석재 채광',
+    'Double-Bit Axe':'나무 1단계','Bow Saw':'나무 2단계','Two-Man Saw':'나무 3단계',
+    'Horse Collar':'농장 1단계','Heavy Plow':'농장 2단계','Crop Rotation':'농장 3단계',
+    'Wheelbarrow':'수레 1단계','Hand Cart':'수레 2단계','Gold Mining':'금 채광 1단계','Stone Mining':'돌 채광 1단계','Gold Shaft Mining':'금 채광 2단계','Stone Shaft Mining':'돌 채광 2단계',
     'Fletching':'원거리 공격 1단계','Bodkin Arrow':'원거리 공격 2단계','Bracer':'원거리 공격 3단계',
     'Forging':'근접 공격 1단계','Iron Casting':'근접 공격 2단계','Blast Furnace':'근접 공격 3단계',
     'Scale Barding Armor':'기병 방어 1단계','Chain Barding Armor':'기병 방어 2단계',
@@ -538,7 +538,7 @@
     const more=c.evidence||c.rows?.length||c.action;
     // APP-29: cards saved before 12-05 call the ranged attack line 궁사 공격; the line names are the same everywhere
     const rowText=r=>c.key==='upgrades'?String(r).replace(/궁사 공격/g,'원거리 공격'):r;
-    return `<article class="comparison-card cmp-row ${tone[0]}" data-comparison="${esc(c.key)}"><div class="cmp-head"><h4>${esc(c.title)}</h4>${values}<span class="cmp-chip" title="${tone[1]}">${esc(c.headline)}</span></div>${c.insight?`<p class="cmp-insight">${esc(c.insight)}</p>`:''}${more?`<details><summary>근거와 복기 팁</summary>${c.evidence?`<p>${esc(c.evidence)}</p>`:''}${c.rows?.length?`<ul class="comparison-rows">${c.rows.map(r=>`<li>${esc(rowText(r))}</li>`).join('')}</ul>`:''}${c.action?`<p class="cmp-tip">${esc(c.action)}</p>`:''}</details>`:''}</article>`;
+    return `<article class="comparison-card cmp-row ${tone[0]}" data-comparison="${esc(c.key)}"><div class="cmp-head"><h4>${esc(c.title)}</h4>${values}<span class="cmp-chip" title="${tone[1]}">${esc(c.headline)}</span></div>${c.insight?`<p class="cmp-insight">${esc(c.insight)}</p>`:''}${more?`<details><summary>근거와 복기 팁</summary>${c.evidence?`<p>${esc(c.evidence)}</p>`:''}${c.rows?.length?`<ul class="comparison-rows">${c.rows.map(r=>`<li${c.key==='upgrades'&&(r==='전투'||r==='경제')?' class="cmp-subhead"':''}>${esc(rowText(r))}</li>`).join('')}</ul>`:''}${c.action?`<p class="cmp-tip">${esc(c.action)}</p>`:''}</details>`:''}</article>`;
   }
   function comparisonCards(items) {
     return items.length?items.map(comparisonCard).join(''):'<p class="compact-note">이 시대에 해당하는 비교 카드가 없어요. 전체를 누르면 모두 보여요.</p>';
