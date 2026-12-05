@@ -790,6 +790,16 @@ python scripts/build_preview.py /tmp/SSAPO_AoE2_preview.html
 - 테스트 추가: 중복 요청 통합·전체 동시 실행 제한·잘못된 계정 결과 차단·잘못된 입력·POST 실패·수집 취소·클라이언트 계정 검증. 현재 Python 36개 + Node 16개 = 52개 통과. 서버 로컬 검사와 배포 후 실제 수집 확인을 구분한다.
 - 배포 경로: public feature branch로 Free 웹서비스 생성 → /health 확인 → 실제 계정 1회 수집 검증 → endpoint를 프런트 설정에 기록 → 기존 Pages main에 묶어서 반영. 서버 주소는 https://ssapo-aoe2-collect.onrender.com 이다.
 
+### 2026-12-05 수집 버튼 진행률 (`APP-28`)
+
+- 사용자 요청: 수집 버튼을 누르면 진행률이 눈에 보이게. 흐름은 수집기 → 진행 파일 → 서버 작업 상태 → 화면.
+- 수집기 `scripts/collect.py --progress <파일>`(또는 환경 변수 `AOE2_PROGRESS_FILE`): 단계가 바뀔 때마다 작은 JSON을 옆 임시 파일에 쓰고 이름을 바꿔서 둔다(읽는 쪽이 반쪽 파일을 보지 않게). 내용은 `stage`·`label`·`current`/`total`(이번 실행에서 분석하는 경기 n/m)·`match_id`·`fraction`(0~1)·`started_at`·`updated_at`. 옵션이 없으면 아무것도 쓰지 않고, 쓰기에 실패해도 수집은 그대로 간다(`Progress.stage`가 모든 예외를 삼킨다).
+- 단계: `listing` 경기 목록 받는 중 → 경기마다 `download` 리플 받는 중 → `analyse` 분석 중 → (`engine` 엔진 재현 중: 그 환경에 엔진이 있고 그 경기에 엔진이 도는 때만. Render 서버에는 엔진이 없어 나오지 않는다) → `wrapup` 문명·상대 ELO 확인 중(리플 머리말·순위 조회) → `save` 저장 중 → `done`.
+- 비율 계산: 목록 5% · 경기 분석 80%(이번에 분석할 경기 수로 똑같이 나눔, 한 경기 안에서는 받기 0~30% · 분석 30~100%, 엔진이 돌면 60%부터 엔진) · 마무리 확인 10% · 저장 5%. 분석할 경기 수는 `planned_matches()`가 main의 조건으로 미리 센 추정이고, 더 시작되면 `total`이 늘어난다. 비율은 뒤로 가지 않는다(수집기·서버·브라우저가 각각 최댓값을 유지).
+- 서버 `server/collect_service.py`: 작업마다 임시 폴더에 진행 파일을 두고 수집기에 `--progress`로 넘긴다. `GET /jobs/ID`가 대기·실행 중인 작업에 `progress` {stage, label, current, total, fraction, match_id, elapsed_seconds}를 붙인다(대기는 `queued`/「대기 중」+`position`, 수집기가 첫 파일을 쓰기 전은 `starting`/「수집 준비 중」). 파일은 크기 4KB 이하·아는 단계 이름만 받아 숫자를 다시 정리해서 내보내고, 못 읽으면 마지막 값을 유지한다. 작업이 끝나면 파일을 지운다. 기존 응답 필드와 제한(한 번에 1계정, 시간당 10회, 240초)은 그대로이고 끝난 작업의 응답에는 `progress`가 없다. `/health`에 `progress: true`가 있으면 이 코드가 배포된 것이다.
+- 화면: `#collection-feedback` 상자는 모든 상태에서 같은 칸 — 단계 한 줄(「리플 받는 중 · 1/2」, 「분석 중 · 2/2 · #경기번호」)·누른 뒤 지난 시간·진행 막대(`role="progressbar"`)·단계 줄(서버 → 목록 → 리플 → 분석 → 저장)·설명 한 줄. 상태별 문구와 칸 값은 `collection-client.js`의 `progressView(state, info)` 한 곳에서 만든다(`app.js`는 그 결과를 그리기만 한다). 서버 깨우기는 첫 단계 「서버」로 보이고 4초가 넘으면 「서버를 깨우는 중(처음엔 30~60초)」. 서버가 `progress`를 보내지 않으면(옛 서버) 예전 문구와 움직이는 막대로 보인다. 상태 조회 간격은 전과 같이 2.5초.
+- 테스트: `tests/test_progress.py`(비율이 뒤로 안 감, 이름 바꾸기로 쓰기, 못 쓰는 경로에서도 안 죽음, main의 단계 순서), `tests/test_collect_service.py` ProgressTests, `tests/test_collection_client.cjs`의 APP-28 다섯 개.
+
 ### 2026-11-10 새로고침해도 기록 유지
 
 - 문제: 직접 수집 결과가 탭 메모리(`liveReports`)에만 있어서 새로고침하면 Pages의 예전 `report.json`(검색한 프로필은 404 → 빈 목록)으로 돌아갔다. 또 Pages 배포 중 등 결과 파일을 못 읽으면 목록이 빈 채로 오류만 보였다.

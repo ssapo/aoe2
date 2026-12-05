@@ -23,6 +23,78 @@ MAX_REPLAY = 256 * 1024 * 1024
 AGE_IDS = {101: '봉건', 102: '성주', 103: '왕정'}
 ANALYSIS_REVISION = 46
 
+# Progress of one run for the collect button (APP-28): stage id -> the line the site shows.
+PROGRESS_STAGES = {
+    'listing': '경기 목록 받는 중', 'download': '리플 받는 중', 'analyse': '분석 중', 'engine': '엔진 재현 중',
+    'wrapup': '문명·상대 ELO 확인 중', 'save': '저장 중', 'done': '완료',
+}
+# Share of the run reached when a stage starts: the match list is one request (5%), the matches analysed in
+# this run share 80% equally, the replay-header and rating look-ups after them 10%, writing the report 5%.
+PROGRESS_LISTING_END, PROGRESS_MATCHES_END, PROGRESS_WRAPUP_END = 0.05, 0.85, 0.95
+# Inside one match: download, then parsing and the analyses, then (only where an engine is present) the engine.
+PROGRESS_IN_MATCH = {'download': 0.0, 'analyse': 0.3, 'engine': 0.6}
+
+
+class Progress:
+    """Writes where the run is to a small JSON file (--progress or AOE2_PROGRESS_FILE) for whoever started it.
+
+    Without a path nothing is written. A write that fails is ignored: progress never fails a collection.
+    `fraction` (0-1) never goes backwards."""
+
+    def __init__(self, path=None, clock=time.time):
+        self.path = Path(path) if path else None
+        self.clock = clock
+        self.started = clock()
+        self.fraction = 0.0
+        self.current = self.total = 0
+        self.match_id = None
+
+    def plan(self, total):
+        """The number of matches this run expects to analyse (an estimate; grows if more are started)."""
+        try:
+            self.total = max(self.total, int(total))
+        except (TypeError, ValueError):
+            pass
+
+    def next_match(self, match_id):
+        self.current += 1
+        self.total = max(self.total, self.current)
+        self.match_id = match_id
+        self.stage('download')
+
+    def stage(self, stage):
+        if self.path is None:
+            return
+        try:
+            if stage in PROGRESS_IN_MATCH:
+                done = max(self.current - 1, 0) + PROGRESS_IN_MATCH[stage]
+                reached = PROGRESS_LISTING_END + (PROGRESS_MATCHES_END - PROGRESS_LISTING_END) * done / max(self.total, 1)
+            else:
+                reached = {'wrapup': PROGRESS_MATCHES_END, 'save': PROGRESS_WRAPUP_END, 'done': 1.0}.get(stage, 0.0)
+                self.match_id = None
+            self.fraction = max(self.fraction, min(reached, 1.0))
+            moment = self.clock()
+            body = json.dumps({
+                'schema_version': 1, 'stage': stage, 'label': PROGRESS_STAGES.get(stage, stage),
+                'current': self.current, 'total': self.total, 'match_id': self.match_id,
+                'fraction': round(self.fraction, 4), 'started_at': self.started, 'updated_at': moment,
+            }, ensure_ascii=False)
+            # written beside the target and renamed, so a reader never sees half a file
+            temporary = self.path.with_name(self.path.name + '.tmp')
+            temporary.write_text(body, encoding='utf-8')
+            for attempt in range(5):
+                try:
+                    os.replace(temporary, self.path)
+                    break
+                except PermissionError:
+                    # Windows: a scanner or the reader can hold the file for a moment (as in write_json)
+                    time.sleep(0.02 * (attempt + 1))
+        except Exception:
+            pass
+
+
+PROGRESS = Progress()
+
 
 def now():
     return datetime.now(timezone.utc).isoformat()
@@ -339,6 +411,13 @@ def analyze_replay(raw, own_id):
         housed = housing(decoded, match, own)
     except Exception:
         housed = None
+    if PROGRESS.path is not None:
+        try:
+            from engine_income import engine_eligible, engine_ready
+            if engine_eligible(match, own) and engine_ready():
+                PROGRESS.stage('engine')
+        except Exception:
+            pass
     try:
         from engine_income import engine_lines
         lines = engine_lines(decoded, match, own)
@@ -585,15 +664,43 @@ def upgrade_analysis(row, existing, match, own_id):
     if attempts >= 3:
         return False
     row['analysis_upgrade'] = {'revision': ANALYSIS_REVISION, 'attempts': attempts + 1}
+    PROGRESS.next_match(row.get('id'))
     for url in replay_urls(match, own_id):
         try:
-            analysis = analyze_replay(fetch(url), own_id)
+            PROGRESS.stage('download')
+            raw = fetch(url)
+            PROGRESS.stage('analyse')
+            analysis = analyze_replay(raw, own_id)
         except Exception:
             continue
         row['analysis'] = analysis
         row.pop('analysis_upgrade', None)
         break
     return True
+
+
+def planned_matches(pending, old, config, own_id, budget, spare):
+    """How many matches this run will analyse - for the progress display only (an estimate from the same
+    conditions as the loop in main; Progress raises it if more are started)."""
+    fresh = outdated = 0
+    listed = set()
+    for match in pending:
+        results = match.get('matchhistoryreportresults', [])
+        if config.get('only_1v1') and len(results) != 2 or not match.get('completiontime'):
+            continue
+        if not any(int(p['profile_id']) == own_id for p in results):
+            continue
+        key = int(match['id'])
+        listed.add(key)
+        existing = old.get(key, {})
+        if existing.get('analysis_status') == 'complete':
+            outdated += bool(needs_upgrade(existing.get('analysis'), key))
+        elif existing.get('attempts', 0) < 3:
+            fresh += 1
+    outdated += sum(1 for row in old.values() if row['id'] not in listed and row.get('analysis_status') == 'complete'
+                    and needs_upgrade(row.get('analysis'), row['id']))
+    fresh = min(fresh, budget)
+    return fresh + min(outdated, budget - fresh + spare)
 
 
 def main():
@@ -606,6 +713,8 @@ def main():
                         help='stored matches per run whose replay header is read for the civ choice (0-60)')
     parser.add_argument('--replay', help='개발·검증용 로컬 리플 경로')
     parser.add_argument('--output', type=Path, default=ROOT / 'site/data/report.json')
+    parser.add_argument('--progress', type=Path, default=None,
+                        help='write the run\'s progress (stage, match n/m, fraction) to this JSON file; also AOE2_PROGRESS_FILE')
     args = parser.parse_args()
     previous = read_json(args.output, {})
     config = read_json(ROOT / 'config.json', {})
@@ -617,6 +726,9 @@ def main():
     if args.replay:
         write_json(args.output, analyze_replay(Path(args.replay).read_bytes(), own_id))
         return
+    global PROGRESS
+    PROGRESS = Progress(args.progress or os.environ.get('AOE2_PROGRESS_FILE'))
+    PROGRESS.stage('listing')
     checked_at = now()
     endpoint = 'https://aoe-api.worldsedgelink.com/community/leaderboard/getRecentMatchHistory?'
     endpoint += urllib.parse.urlencode({'title': 'age2', 'profile_ids': json.dumps([own_id])})
@@ -638,6 +750,11 @@ def main():
     budget = max(0, min(args.limit, 10))
     spare = max(0, min(args.upgrade_limit, 10))  # used only to bring outdated analyses up to date
     listed = set()
+    if PROGRESS.path is not None:
+        try:
+            PROGRESS.plan(planned_matches(pending, old, config, own_id, budget, spare))
+        except Exception:
+            PROGRESS.plan(budget + spare)
     for match in pending:
         if config.get('only_1v1') and len(match.get('matchhistoryreportresults', [])) != 2:
             continue
@@ -663,11 +780,14 @@ def main():
             budget -= 1
             row['attempts'] = existing.get('attempts', 0) + 1
             row['analysis_status'] = 'unavailable'
+            PROGRESS.next_match(row['id'])
             for url in replay_urls(match, own_id):
+                PROGRESS.stage('download')
                 try:
                     raw = fetch(url)
                 except Exception:
                     continue
+                PROGRESS.stage('analyse')
                 try:
                     row['analysis'] = analyze_replay(raw, own_id)
                     row['analysis_status'] = 'complete'
@@ -698,6 +818,7 @@ def main():
                 budget -= 1
             if row.get('analysis'):
                 row['map'] = row['analysis'].get('map', row.get('map'))
+    PROGRESS.stage('wrapup')
     civ_choices(old.values(), own_id, max(0, min(args.header_limit, 60)))
     for row in old.values():
         # Also repairs kept rows that the API no longer lists.
@@ -708,7 +829,9 @@ def main():
         'profile': {'id': own_id, 'insights_user_id': config.get('insights_user_id') if own_id == config.get('profile_id') else None, 'name': aliases.get(own_id, str(own_id))},
         'matches': sorted([m for m in old.values() if not config.get('only_1v1') or m.get('players_count') == 2], key=lambda m: m.get('started_at') or 0, reverse=True)[:200],
     }
+    PROGRESS.stage('save')
     write_report(args.output, output)
+    PROGRESS.stage('done')
     print(f'수집 완료: {len(output["matches"])}경기 / 분석 완료 {sum(m["analysis_status"] == "complete" for m in output["matches"])}경기')
 
 

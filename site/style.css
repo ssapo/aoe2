@@ -139,7 +139,24 @@ body.review-open{overflow:hidden}
 .collection-feedback{display:flex;align-items:flex-start;gap:12px;padding:12px 15px;margin:-12px 0 25px;border:1px solid #d6dfcc;background:#eef2e7;border-radius:5px;color:#3d5736}
 .collection-feedback>div{flex:1;min-width:0}
 .collection-feedback strong{font-size:12px}
-.collection-feedback p{font-size:11px;line-height:1.8;margin:4px 0 0;color:#617354}
+.collection-feedback p{font-size:11px;line-height:1.8;margin:6px 0 0;color:#617354}
+.collection-head{display:flex;align-items:baseline;gap:8px}
+.collection-head strong{flex:1;min-width:0;overflow-wrap:anywhere}
+#collection-elapsed{font-size:11px;color:#56664b;font-variant-numeric:tabular-nums;white-space:nowrap}
+.collection-progress{display:flex;align-items:center;gap:8px;margin-top:8px}
+.collection-bar{flex:1;min-width:0;height:8px;border-radius:4px;background:#d3dcc8;overflow:hidden;position:relative}
+.collection-bar>span{display:block;height:100%;width:0;background:#4f7a45;border-radius:4px;transition:width .4s ease}
+.collection-bar.indeterminate>span{position:absolute;left:-35%;width:35%;animation:collection-slide 1.4s ease-in-out infinite}
+@keyframes collection-slide{to{left:100%}}
+@media(prefers-reduced-motion:reduce){.collection-bar>span{transition:none}.collection-bar.indeterminate>span{animation:none;left:0;width:100%;opacity:.4}}
+#collection-percent{font-size:11px;min-width:30px;text-align:right;color:#3d5736;font-variant-numeric:tabular-nums}
+.collection-steps{display:flex;gap:4px;list-style:none;margin:8px 0 0;padding:0;font-size:11px}
+.collection-steps li{flex:1;min-width:0;text-align:center;padding:3px 1px;border-radius:3px;background:#e1e8d8;color:#56664b;white-space:nowrap;overflow:hidden}
+.collection-steps li[data-step=done]{background:#cddbc2;color:#34502d}
+.collection-steps li[data-step=done]::before{content:'✓ '}
+.collection-steps li[data-step=current]{background:#4f7a45;color:#fff;font-weight:700}
+.collection-steps li[data-step=failed]{background:#a85a2e;color:#fff;font-weight:700}
+.collection-feedback[data-state=failed] .collection-bar>span{background:#a85a2e}
 .collection-feedback>button{font-size:11px;color:#5e7054;background:transparent;min-height:34px;padding:5px;white-space:nowrap}
 .collection-feedback[data-state=updated]{border-color:#a4bea1;background:#e7f0e3}
 .collection-feedback[data-state=failed],.collection-feedback[data-state=timeout]{border-color:#ddc7ae;background:#f4eadf}

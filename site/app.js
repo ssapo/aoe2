@@ -32,7 +32,7 @@
   let featured=[{id:199325,name:'Hera'},{id:506898,name:'Liereyy'}];
   const knownName=id=>id===26260702?'ssapo':(featured.find(f=>f.id===id)||{}).name||`프로필 ${id}`;
   let selectedName=knownName(selectedProfile);
-  let catalog=null,searchSequence=0,collectBusy=false,collectionRequestSerial=0;
+  let catalog=null,searchSequence=0,collectBusy=false,collectionRequestSerial=0,collectionShown=null,collectionLast=null,collectionTick=null,collectionBegan=0,collectionEnded=0;
   const liveReports=new Map();
   const Stored=window.SSAPOReportStore,reportStore=Stored.createStore();
   const dataPath=(id,file)=>id===26260702?`data/${file}`:`data/profiles/${id}/${file}`;
@@ -711,7 +711,7 @@
   }
   async function selectProfile(id,name,writeUrl=true){
     id=window.SSAPOPlayers.profileId(id);if(!id)return;
-    collectionWatch.stop();directCollection.stop();collectionRequestSerial++;collectBusy=false;$('#collection-feedback').hidden=true;
+    collectionWatch.stop();directCollection.stop();collectionRequestSerial++;collectBusy=false;hideCollection();
     $('#match-dialog').close();document.body.classList.remove('review-open');
     selectedProfile=id;selectedName=name||knownName(id);
     report={profile:{id,name:selectedName},matches:[]};filter='all';visible=12;syncFilter();
@@ -751,16 +751,35 @@
       else $('#player-search-status').textContent='검색 명단을 불러오지 못했어요. 위 바로가기나 숫자 프로필 ID를 이용해 주세요.';
     }finally{if(seq===searchSequence)$('#player-search-submit').disabled=false;}
   });
-  function collectionMessage(title,hint){
-    const box=$('#collection-feedback');box.hidden=false;$('#collection-title').textContent=title;$('#collection-hint').textContent=hint;
+  // APP-28: one box, the same parts in every state; the elapsed time ticks once a second while a collection runs
+  function showCollection(state,info={}){
+    if(!collectionShown||!collectionTick)collectionEnded=0;
+    collectionShown=[state,info];
+    if(['complete','failed'].includes(state)){collectionEnded=Date.now();clearInterval(collectionTick);collectionTick=null;}
+    drawCollection();
+  }
+  function hideCollection(){collectionShown=null;collectionLast=null;clearInterval(collectionTick);collectionTick=null;$('#collection-feedback').hidden=true;}
+  function drawCollection(){
+    if(!collectionShown)return;
+    const [state,info]=collectionShown,busy=!['complete','failed'].includes(state);
+    const view=window.createCollectionClient.progressView(state,{...info,elapsedMs:(collectionEnded||Date.now())-collectionBegan,last:collectionLast});
+    if(busy)collectionLast=view;
+    const put=(selector,text)=>{const node=$(selector);if(node.textContent!==text)node.textContent=text;};
+    const box=$('#collection-feedback');box.hidden=false;box.dataset.state=view.tone;
+    put('#collection-title',view.title);put('#collection-elapsed',view.elapsed);put('#collection-hint',view.hint);
+    const bar=$('#collection-bar'),percent=view.fraction===null?null:Math.round(view.fraction*100);
+    bar.classList.toggle('indeterminate',percent===null);
+    if(percent===null)bar.removeAttribute('aria-valuenow');else bar.setAttribute('aria-valuenow',percent);
+    bar.setAttribute('aria-valuetext',percent===null?view.title:`${percent}% · ${view.title}`);
+    bar.firstElementChild.style.width=percent===null?'':percent+'%';
+    put('#collection-percent',percent===null?'':percent+'%');
+    [...$('#collection-steps').children].forEach((item,i)=>{
+      item.dataset.step=i===view.step?(view.tone==='failed'?'failed':'current'):i<view.done?'done':'todo';
+      if(i===view.step)item.setAttribute('aria-current','step');else item.removeAttribute('aria-current');
+    });
   }
   const directCollection=window.createCollectionClient({
-    onState:(state,shared)=>{
-      const messages={waking:['수집 서버를 준비하고 있어요','서버가 쉬고 있었다면 시작까지 약 1분 걸릴 수 있어요.'],requesting:['수집을 요청하고 있어요','잠시만 기다려 주세요.'],running:['경기와 리플을 분석하고 있어요','완료되면 이 화면에 결과를 표시해요.'],complete:['수집 결과를 불러왔어요','새 결과는 이 브라우저에 저장되고 공개 기록과 경기별로 합쳐져요. 다른 기기에서는 공개 수집에 들어간 경기만 보여요.']};
-      // DEC-01: the server asked GitHub to collect this profile publicly too
-      if(state==='complete'&&shared==='requested')messages.complete=['수집 결과를 불러왔어요','다른 기기에도 보이도록 공개 수집을 요청했어요. 보통 10~20분 뒤 공개 기록에 들어가요.'];
-      collectionMessage(...messages[state]);
-    },
+    onState:(state,shared,info)=>showCollection(state,{shared,...info}),
     applyReport:async incoming=>{
       if(incoming.profile.id!==selectedProfile)return;
       const id=selectedProfile,saved=await reportStore.get(id);
@@ -775,13 +794,14 @@
     if(collectBusy)return;
     const serial=++collectionRequestSerial,requestedProfile=selectedProfile;
     collectBusy=true;render();
+    hideCollection();collectionBegan=Date.now();collectionTick=setInterval(drawCollection,1000);showCollection('waking');
     try{
       const response=await fetch('collection-service.json',{cache:'no-store'});if(!response.ok)throw Error('수집 서버 설정을 읽지 못했어요.');
       const config=await response.json();
       if(serial!==collectionRequestSerial||requestedProfile!==selectedProfile)return;
       if(!config.endpoint)throw Error('수집 서버 연결을 준비하고 있어요. 연결이 끝나면 이 버튼으로 바로 수집할 수 있어요.');
       await directCollection.start(config.endpoint,requestedProfile);
-    }catch(error){if(serial===collectionRequestSerial)collectionMessage('수집을 시작하거나 완료하지 못했어요',error.message);}
+    }catch(error){if(serial===collectionRequestSerial)showCollection('failed',{message:error.message});}
     finally{if(serial===collectionRequestSerial){collectBusy=false;render();}}
   }
   const collectionWatch=window.createCollectionWatch({
@@ -809,7 +829,7 @@
       if($('#collection-hint').textContent!==hint)$('#collection-hint').textContent=hint;
     }
   });
-  $('#collection-dismiss').addEventListener('click',()=>{collectionWatch.stop();directCollection.stop();collectionRequestSerial++;collectBusy=false;render();$('#collection-feedback').hidden=true;});
+  $('#collection-dismiss').addEventListener('click',()=>{collectionWatch.stop();directCollection.stop();collectionRequestSerial++;collectBusy=false;render();hideCollection();});
   $('#match-dialog').addEventListener('close',()=>{document.body.classList.remove('review-open');$('#match-dialog').classList.remove('map-full');});
   $('#match-dialog').addEventListener('cancel',e=>{
     // Esc first leaves the enlarged map, a second Esc closes the window.
