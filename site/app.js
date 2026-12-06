@@ -6,12 +6,13 @@
   let report = {profile:null, matches:[]}, filter = 'all', kindFilter = 'all', visible = 12;
   let rankedData=null,rankedLoad=null,rankedLoadedAt=0;
   // Which site code, analysis revision and engine made the published data (scripts/site_version.py).
-  const versionText=v=>!v||v.schema_version!==1?'':[` · 분석 개정 ${Number(v.analysis_revision)||'?'}`,
-    v.engine&&v.engine.research_commit?` · 엔진 ${v.engine.research_commit}`:'',v.site_commit?` · 사이트 ${v.site_commit}`:''].join('');
+  const versionText=v=>!v||v.schema_version!==1?'':[t('version.revision',{n:Number(v.analysis_revision)||'?'}),
+    v.engine&&v.engine.research_commit?t('version.engine',{c:v.engine.research_commit}):'',v.site_commit?t('version.site',{c:v.site_commit}):''].join('');
+  let siteVersion=null;
   async function loadVersion(){
     try{
       const response=await fetch('data/version.json',{cache:'no-store',signal:AbortSignal.timeout(5000)});
-      if(response.ok)$('#site-version').textContent=versionText(await response.json());
+      if(response.ok){siteVersion=await response.json();$('#site-version').textContent=versionText(siteVersion);}
     }catch{}
   }
   async function loadRankedBenchmarks(){
@@ -30,15 +31,17 @@
   let toastTimer;
   let selectedProfile=window.SSAPOPlayers.profileId(new URL(location.href).searchParams.get('profile'))||26260702;
   let featured=[{id:199325,name:'Hera'},{id:506898,name:'Liereyy'}];
-  const knownName=id=>id===26260702?'ssapo':(featured.find(f=>f.id===id)||{}).name||`프로필 ${id}`;
+  const knownName=id=>id===26260702?'ssapo':(featured.find(f=>f.id===id)||{}).name||window.SSAPOI18n.t('profile.fallback',{id});
   let selectedName=knownName(selectedProfile);
   let catalog=null,searchSequence=0,collectBusy=false,collectionRequestSerial=0,collectionShown=null,collectionLast=null,collectionTick=null,collectionBegan=0,collectionEnded=0;
   const liveReports=new Map();
   const Stored=window.SSAPOReportStore,reportStore=Stored.createStore();
   const dataPath=(id,file)=>id===26260702?`data/${file}`:`data/profiles/${id}/${file}`;
   const fmtTime = (s) => Number.isFinite(s) ? `${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,'0')}` : '—';
-  const date = (stamp) => stamp ? new Date(typeof stamp === 'number' ? stamp*1000 : stamp).toLocaleString('ko-KR',{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}) : '아직 수집 전';
-  const number = (n) => Number.isFinite(n) ? n.toLocaleString('ko-KR') : '—';
+  // APP-34: screen text from site/i18n.js; data keys (ages, resources) stay Korean and are shown through ageName/term
+  const I18N=window.SSAPOI18n,t=(key,params)=>I18N.t(key,params),ageName=age=>I18N.age(age),english=()=>I18N.lang()==='en';
+  const date = (stamp) => stamp ? new Date(typeof stamp === 'number' ? stamp*1000 : stamp).toLocaleString(I18N.locale(),{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}) : t('date.never');
+  const number = (n) => Number.isFinite(n) ? n.toLocaleString(I18N.locale()) : '—';
   const names = {
     'Villager':'주민','Scout Cavalry':'정찰 기병','Knight':'기사','Cavalier':'고급 기병','Paladin':'팔라딘',
     'Archer':'궁사','Crossbowman':'석궁병','Arbalester':'철석궁병','Skirmisher':'척후병',
@@ -82,11 +85,11 @@
     'Chivalry':'기사도','Drill':'훈련','Gambesons':'갬비슨','Grand Trunk Road':'그랜드 트렁크 로드',
     'Masonry':'석공술','Redemption':'구원','Shatagni':'화승총','Warwolf':'워울프'
   };
-  const label = value => names[value] || value;
+  const label = value => english()?value:names[value] || value;
   const ageList = ['봉건','성주','왕정'];
-  const quantities = counts => Object.entries(counts||{}).filter(([,v])=>v>0).map(([k,v])=>`${label(k)} ${number(v)}`).join(' · ') || '지시 없음';
+  const quantities = counts => Object.entries(counts||{}).filter(([,v])=>v>0).map(([k,v])=>`${label(k)} ${number(v)}`).join(' · ') || t('common.noOrders');
   function compareTable(rows, other) {
-    return `<div class="table-scroll"><table class="timeline comparison"><thead><tr><th scope="col">항목</th><th scope="col" title="${esc(report.profile?.name||'ssapo')}">나</th><th scope="col" title="${esc(other?.name||'정보 없음')}${other?.civilization?' · '+esc(other.civilization):''}">상대</th></tr></thead><tbody>${rows.map(([title,left,right])=>`<tr><th scope="row">${esc(title)}</th><td>${esc(left)}</td><td>${esc(right)}</td></tr>`).join('')}</tbody></table></div>`;
+    return `<div class="table-scroll"><table class="timeline comparison"><thead><tr><th scope="col">${t('common.item')}</th><th scope="col" title="${esc(report.profile?.name||'ssapo')}">${t('common.me')}</th><th scope="col" title="${esc(other?.name||t('common.unknown'))}${other?.civilization?' · '+esc(other.civilization):''}">${t('common.opp')}</th></tr></thead><tbody>${rows.map(([title,left,right])=>`<tr><th scope="row">${esc(title)}</th><td>${esc(left)}</td><td>${esc(right)}</td></tr>`).join('')}</tbody></table></div>`;
   }
   // APP-20 (user rule 11-17): every section is in every match, in the same order. A part with nothing to show
   // keeps its place and says why in one line; each section root carries a stable data-section id.
@@ -97,7 +100,7 @@
   // "이 경기는 양쪽 모두 왕정시대에 가지 않았어요" — '' when both went
   function notReached(mine,theirs,age){
     const a=reachedAge(mine,age),b=reachedAge(theirs,age);
-    return a&&b?'':!a&&!b?`이 경기는 양쪽 모두 ${age}시대에 가지 않았어요`:!a?`나는 ${age}시대에 가지 않았어요`:`상대는 ${age}시대에 가지 않았어요`;
+    return a&&b?'':t(!a&&!b?'age.neither':!a?'age.notMine':'age.notTheirs',{age:ageName(age)});
   }
   const agesIn = (mine,theirs) => ageList.filter(age=>mine.age_checkpoints?.[age]||theirs.age_checkpoints?.[age]||Number.isFinite(mine.age_commands?.[age])||Number.isFinite(theirs.age_commands?.[age]));
   const checkpoint = (metrics,age) => metrics.age_checkpoints?.[age] || {command_seconds:metrics.age_commands?.[age]};
@@ -106,31 +109,31 @@
     const reached=[left.reached_seconds,right.reached_seconds].every(Number.isFinite);
     const a=reached?left.reached_seconds:left.command_seconds,b=reached?right.reached_seconds:right.command_seconds;
     const delta=Number.isFinite(a)&&Number.isFinite(b)?Math.floor(a)-Math.floor(b):null;
-    return {a,b,reached,delta,text:delta===null?'비교 기록 부족':delta===0?'같은 시각':`${Math.abs(delta)}초 ${delta<0?'빠름':'늦음'}`};
+    return {a,b,reached,delta,text:delta===null?t('diff.noData'):delta===0?t('diff.same'):t(delta<0?'diff.secEarlier':'diff.secLater',{n:Math.abs(delta)})};
   }
   function renderAgePanel(mine,theirs,other,ranked,housing,none,a) {
-    const housingWhy=none||(revOf(a)<11?`예전 분석(개정 ${revOf(a)||'?'})이라 추정하지 않았어요.`:'이 경기는 추정하지 못했어요(재개한 경기 등).');
-    return `<div data-section="ageup"><div class="panel-toolbar"><div class="segments" role="group" aria-label="비교할 시대">${ageList.map((age,i)=>`<button data-ageup="${age}" aria-pressed="${i===0}">${age}</button>`).join('')}</div><span class="toolbar-note">나 / 상대 비교</span></div>`+ageList.map((age,i)=>{
+    const housingWhy=none||(revOf(a)<11?t('why.oldNoEstimate',{rev:revOf(a)||'?'}):t('why.noEstimate'));
+    return `<div data-section="ageup"><div class="panel-toolbar"><div class="segments" role="group" aria-label="${t('ages.label')}">${ageList.map((age,i)=>`<button data-ageup="${age}" aria-pressed="${i===0}">${ageName(age)}</button>`).join('')}</div><span class="toolbar-note">${t('ages.meVsOpp')}</span></div>`+ageList.map((age,i)=>{
       const left=checkpoint(mine,age),right=checkpoint(theirs,age),diff=ageDifference(mine,theirs,age);
       const gone=none||notReached(mine,theirs,age);
       const reference=ranked?.ages?.find(r=>r.age===age);
-      const rankedText=reference?'':none?'':window.SSAPORankedBenchmarks?.shortageText(ranked)||(!reachedAge(mine,age)?`${ranked?.minRating||2000}+ 기준과 비교 못 함 · 내가 이 시대에 가지 않았어요`:`${ranked?.minRating||2000}+ 기준과 비교 못 함 · ${ranked?.why||'같은 조건의 기준 경기가 부족해요'}`);
-      const rankedLine=reference?`<p class="ranked-age-reference">${ranked.minRating}+ 기준 ${fmtTime(reference.reference.median)} · ${Math.round(Math.abs(reference.delta))}초 ${reference.delta>0?'늦음':reference.delta<0?'빠름':'차이 없음'}${window.SSAPORankedBenchmarks?.basis(reference.reference)?` · ${esc(window.SSAPORankedBenchmarks.basis(reference.reference))}`:''}</p>`:rankedText?`<p class="ranked-age-reference">${esc(rankedText)}</p>`:'';
+      const rankedText=reference?'':none?'':window.SSAPORankedBenchmarks?.shortageText(ranked)||(!reachedAge(mine,age)?t('ranked.noCompareMine',{r:ranked?.minRating||2000}):t('ranked.noCompare',{r:ranked?.minRating||2000,why:ranked?.why||t('ranked.lackRefs')}));
+      const rankedLine=reference?`<p class="ranked-age-reference">${t('ranked.ageRef',{r:ranked.minRating,time:fmtTime(reference.reference.median),diff:t(reference.delta>0?'diff.secLater':reference.delta<0?'diff.secEarlier':'diff.sec0',{n:Math.round(Math.abs(reference.delta))})})}${window.SSAPORankedBenchmarks?.basis(reference.reference)?` · ${esc(window.SSAPORankedBenchmarks.basis(reference.reference))}`:''}</p>`:rankedText?`<p class="ranked-age-reference">${esc(rankedText)}</p>`:'';
       const requests=p=>Number.isFinite(p.command_seconds)&&p.unit_requests_before_click&&!p.unknown_unit_request_amounts?.includes('Villager')?number(p.unit_requests_before_click.Villager??0):'—';
       const recent=p=>p.unit_requests_previous_120s?quantities(p.unit_requests_previous_120s):'—';
       const prior=p=>p.unit_requests_before_click?quantities(Object.fromEntries(Object.entries(p.unit_requests_before_click).filter(([k])=>k!=='Villager'))):'—';
-      return `<section data-age-panel="${age}" ${i?'hidden':''}><div class="panel-title"><h3>${age} ${diff.reached?'도달':'클릭'}</h3><span class="difference ${diff.delta===null||diff.delta===0?'':diff.delta<0?'ahead':'behind'}">${esc(diff.text)}</span></div>${gone?why(gone):''}${rankedLine}`+compareTable([
-        ['시대업을 누른 시각',fmtTime(left.command_seconds),fmtTime(right.command_seconds)],
-        ['시대가 바뀐 시각',fmtTime(left.reached_seconds),fmtTime(right.reached_seconds)],
-        ['주민 생산 요청 · 누적',requests(left),requests(right)],
-        ['다른 유닛 생산 요청 · 누적',prior(left),prior(right)],
-        ['누르기 전 2분간 생산 요청',recent(left),recent(right)],
+      return `<section data-age-panel="${age}" ${i?'hidden':''}><div class="panel-title"><h3>${t(diff.reached?'age.reached':'age.clicked',{age:ageName(age)})}</h3><span class="difference ${diff.delta===null||diff.delta===0?'':diff.delta<0?'ahead':'behind'}">${esc(diff.text)}</span></div>${gone?why(gone):''}${rankedLine}`+compareTable([
+        [t('ages.clickedAt'),fmtTime(left.command_seconds),fmtTime(right.command_seconds)],
+        [t('ages.reachedAt'),fmtTime(left.reached_seconds),fmtTime(right.reached_seconds)],
+        [t('ages.vilReq'),requests(left),requests(right)],
+        [t('ages.otherReq'),prior(left),prior(right)],
+        [t('ages.recentReq'),recent(left),recent(right)],
         ...(age==='봉건'?window.SSAPOHousing?.rows(housing)||[]:[])
       ],other)+(age==='봉건'?window.SSAPOHousing?.note(housing,housingWhy)||'':'')+'</section>';
     }).join('')+'</div>';
   }
   function renderProductionPanel() {
-    return `<div data-section="production"><div class="panel-toolbar"><div class="segments" role="group" aria-label="기록 종류"><button data-category="unit_orders" aria-pressed="true">유닛</button><button data-category="research_orders" aria-pressed="false">업그레이드</button><button data-category="building_orders" aria-pressed="false">건물</button></div></div><div class="search-row"><input id="production-search" type="search" aria-label="생산·연구 기록 검색" placeholder="이름 검색 · 한글 / 영문" autocomplete="off"><span id="production-count" class="toolbar-note" role="status"></span></div><p id="production-basis" class="production-basis"></p><div id="production-table"></div></div>`;
+    return `<div data-section="production"><div class="panel-toolbar"><div class="segments" role="group" aria-label="${t('prod.kindLabel')}"><button data-category="unit_orders" aria-pressed="true">${t('prod.units')}</button><button data-category="research_orders" aria-pressed="false">${t('prod.upgrades')}</button><button data-category="building_orders" aria-pressed="false">${t('prod.buildings')}</button></div></div><div class="search-row"><input id="production-search" type="search" aria-label="${t('prod.searchLabel')}" placeholder="${t('prod.searchPlaceholder')}" autocomplete="off"><span id="production-count" class="toolbar-note" role="status"></span></div><p id="production-basis" class="production-basis"></p><div id="production-table"></div></div>`;
   }
   function timelineRows(events) {
     const rows=new Map();
@@ -138,31 +141,31 @@
     return [...rows.values()];
   }
   function splitTimeline(rows,civs=[],randoms=[]) {
-    const types={QUEUE:'생산',DE_QUEUE:'생산',MULTIQUEUE:'생산',BUILD:'건설',RESEARCH:'연구',BUY:'시장 구매',SELL:'시장 판매'};
-    const cell=events=>events.length?[...events].sort((a,b)=>a.seconds-b.seconds).map(e=>`<div class="timeline-order"><span>${esc(label(e.label))}${Number.isFinite(e.amount)?' × '+number(e.amount):''}</span><small>${esc(types[e.kind]||e.kind)}</small></div>`).join(''):'<span class="no-order" aria-label="이 시간에 기록 없음">—</span>';
-    return `<table class="timeline event-table split-timeline"><colgroup><col class="time-col"><col><col></colgroup><thead><tr><th scope="col">시간</th><th scope="col" class="mine-col">${civBadge(civs[0],'나',randoms[0])}</th><th scope="col" class="theirs-col">${civBadge(civs[1],'상대',randoms[1])}</th></tr></thead><tbody>${rows.map(r=>`<tr><th scope="row">${fmtTime(r.second)}</th><td class="mine-col">${cell(r.mine)}</td><td class="theirs-col">${cell(r.theirs)}</td></tr>`).join('')}</tbody></table>`;
+    const types={QUEUE:t('flow.produce'),DE_QUEUE:t('flow.produce'),MULTIQUEUE:t('flow.produce'),BUILD:t('flow.build'),RESEARCH:t('flow.research'),BUY:t('flow.buy'),SELL:t('flow.sell')};
+    const cell=events=>events.length?[...events].sort((a,b)=>a.seconds-b.seconds).map(e=>`<div class="timeline-order"><span>${esc(label(e.label))}${Number.isFinite(e.amount)?' × '+number(e.amount):''}</span><small>${esc(types[e.kind]||e.kind)}</small></div>`).join(''):`<span class="no-order" aria-label="${t('flow.noOrder')}">—</span>`;
+    return `<table class="timeline event-table split-timeline"><colgroup><col class="time-col"><col><col></colgroup><thead><tr><th scope="col">${t('common.time')}</th><th scope="col" class="mine-col">${civBadge(civs[0],'나',randoms[0])}</th><th scope="col" class="theirs-col">${civBadge(civs[1],'상대',randoms[1])}</th></tr></thead><tbody>${rows.map(r=>`<tr><th scope="row">${fmtTime(r.second)}</th><td class="mine-col">${cell(r.mine)}</td><td class="theirs-col">${cell(r.theirs)}</td></tr>`).join('')}</tbody></table>`;
   }
   function renderTimelinePanel(analysis,none) {
     const field=window.SSAPOFieldControl.summarize(analysis.map_view,analysis.duration_game_seconds);
-    const fieldWhy=none||(!analysis.map_view?'지도 기록이 없는 예전 분석이라 진영을 나눌 수 없어요.':!field?'양쪽 시작 TC 위치나 유닛 지시 기록이 없어 진영을 나눌 수 없어요.':'양쪽 지시가 가까이 겹친 구간을 찾지 못했어요.');
+    const fieldWhy=none||t(!analysis.map_view?'flow.noMap':!field?'flow.noTc':'flow.noOverlap');
     const statistics=field?renderFieldControl(field):'';
     const activity=field?.total?renderFieldTimeline(field,analysis.duration_game_seconds):'';
     return `<div class="timeline-workspace">
-      <div class="timeline-dock" role="group" aria-label="기록 재생 조작">
-        <div class="player-controls"><button id="record-play" aria-label="재생" title="재생" aria-pressed="false"><svg class="play-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5 20 12 9 19Z"/></svg><svg class="pause-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h4v14H7zm7 0h4v14h-4z"/></svg></button><button id="record-prev" aria-label="이전 기록으로">이전</button><button id="record-next" aria-label="다음 기록으로">다음</button><label>배속 <select id="record-speed"><option value="1">1×</option><option value="4">4×</option><option value="16" selected>16×</option><option value="64">64×</option></select></label><output id="record-clock" aria-label="현재 시간 / 전체 시간"></output></div>
-        <input id="record-seek" type="range" min="0" step="0.01" value="0" aria-label="기록 재생 시간">
-        ${activity||`<details class="field-windows flow-overview" data-section="field-activity" open><summary>진영별 활동 </summary>${why(fieldWhy)}</details>`}
+      <div class="timeline-dock" role="group" aria-label="${t('flow.controls')}">
+        <div class="player-controls"><button id="record-play" aria-label="${t('flow.play')}" title="${t('flow.play')}" aria-pressed="false"><svg class="play-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5 20 12 9 19Z"/></svg><svg class="pause-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h4v14H7zm7 0h4v14h-4z"/></svg></button><button id="record-prev" aria-label="${t('flow.prevLabel')}">${t('common.prev')}</button><button id="record-next" aria-label="${t('flow.nextLabel')}">${t('common.next')}</button><label>${t('flow.speed')} <select id="record-speed"><option value="1">1×</option><option value="4">4×</option><option value="16" selected>16×</option><option value="64">64×</option></select></label><output id="record-clock" aria-label="${t('flow.clock')}"></output></div>
+        <input id="record-seek" type="range" min="0" step="0.01" value="0" aria-label="${t('flow.seek')}">
+        ${activity||`<details class="field-windows flow-overview" data-section="field-activity" open><summary>${t('flow.activity')} </summary>${why(fieldWhy)}</details>`}
       </div>
       <div class="timeline-stage" data-section="map"><div id="building-map-host"></div></div>
-      <details class="flow-statistics" data-section="field-stats"><summary>진영별 시간·비율</summary>${statistics||why(fieldWhy)}</details>
-      <details class="timeline-history" data-section="history"><summary id="timeline-history-title">생산·건설·연구 명령 전체</summary><div class="panel-toolbar"><div class="segments" role="group" aria-label="기록을 볼 선수"><button data-side="both" aria-pressed="true">양측</button><button data-side="mine" aria-pressed="false">나</button><button data-side="theirs" aria-pressed="false">상대</button></div><label class="select-label">명령<select id="timeline-kind"><option value="all">전체</option><option value="QUEUE">생산</option><option value="BUILD">건설</option><option value="RESEARCH">연구</option><option value="BUY">시장 구매</option><option value="SELL">시장 판매</option></select></label><label class="select-label">시간<select id="timeline-range"></select></label></div><div class="timeline-pagination"><span id="timeline-count" role="status"></span><div><button id="timeline-prev" aria-label="이전 명령 페이지">이전</button><span id="timeline-page"></span><button id="timeline-next" aria-label="다음 명령 페이지">다음</button></div></div><div id="timeline-table"></div></details>
+      <details class="flow-statistics" data-section="field-stats"><summary>${t('flow.stats')}</summary>${statistics||why(fieldWhy)}</details>
+      <details class="timeline-history" data-section="history"><summary id="timeline-history-title">${t('flow.history')}</summary><div class="panel-toolbar"><div class="segments" role="group" aria-label="${t('flow.sideLabel')}"><button data-side="both" aria-pressed="true">${t('flow.both')}</button><button data-side="mine" aria-pressed="false">${t('common.me')}</button><button data-side="theirs" aria-pressed="false">${t('common.opp')}</button></div><label class="select-label">${t('flow.command')}<select id="timeline-kind"><option value="all">${t('common.all')}</option><option value="QUEUE">${t('flow.produce')}</option><option value="BUILD">${t('flow.build')}</option><option value="RESEARCH">${t('flow.research')}</option><option value="BUY">${t('flow.buy')}</option><option value="SELL">${t('flow.sell')}</option></select></label><label class="select-label">${t('common.time')}<select id="timeline-range"></select></label></div><div class="timeline-pagination"><span id="timeline-count" role="status"></span><div><button id="timeline-prev" aria-label="${t('flow.prevPage')}">${t('common.prev')}</button><span id="timeline-page"></span><button id="timeline-next" aria-label="${t('flow.nextPage')}">${t('common.next')}</button></div></div><div id="timeline-table"></div></details>
     </div>`;
   }
   function renderBasics(mine,theirs,other) {
-    const controlled=p=>p.food_evidence?.livestock_control?`${number(p.food_evidence.livestock_control.observed_targets)}개체`:'—';
-    const berry=p=>(p.berry_switches?.windows||[]).map(w=>`${fmtTime(w.start_seconds)}${w.end_seconds>w.start_seconds?'–'+fmtTime(w.end_seconds):''} (${w.workers}/${w.observed_berry_workers}명)`).join('; ')||'전환 시점을 찾지 못했어요.';
-    const rows=[['eAPM',number(mine.eapm),number(theirs.eapm)],['첫 농장 건설 요청',fmtTime(mine.first_build_commands?.Farm),fmtTime(theirs.first_build_commands?.Farm)],['농장 건설 요청 횟수',number(mine.building_orders?.Farm?.commands??mine.command_counts?.Farm),number(theirs.building_orders?.Farm?.commands??theirs.command_counts?.Farm)],['직접 조작한 가축 · 누적',controlled(mine),controlled(theirs)],['열매 작업을 바꾼 시점 · 추정',mine.berry_switches?berry(mine):'—',theirs.berry_switches?berry(theirs):'—']];
-    return `<details class="basic-comparison" data-section="basics"><summary>경제·조작 기록 비교</summary>${compareTable(rows,other)}</details>`;
+    const controlled=p=>p.food_evidence?.livestock_control?t('basics.animals',{n:number(p.food_evidence.livestock_control.observed_targets)}):'—';
+    const berry=p=>(p.berry_switches?.windows||[]).map(w=>`${fmtTime(w.start_seconds)}${w.end_seconds>w.start_seconds?'–'+fmtTime(w.end_seconds):''} ${t('basics.workers',{a:w.workers,b:w.observed_berry_workers})}`).join('; ')||t('basics.noSwitch');
+    const rows=[['eAPM',number(mine.eapm),number(theirs.eapm)],[t('basics.firstFarm'),fmtTime(mine.first_build_commands?.Farm),fmtTime(theirs.first_build_commands?.Farm)],[t('basics.farms'),number(mine.building_orders?.Farm?.commands??mine.command_counts?.Farm),number(theirs.building_orders?.Farm?.commands??theirs.command_counts?.Farm)],[t('basics.livestock'),controlled(mine),controlled(theirs)],[t('basics.berries'),mine.berry_switches?berry(mine):'—',theirs.berry_switches?berry(theirs):'—']];
+    return `<details class="basic-comparison" data-section="basics"><summary>${t('basics.title')}</summary>${compareTable(rows,other)}</details>`;
   }
   function bindWorkspace(root,mine,theirs,other,review,mapData,match) {
     const body=root.querySelector('.review-body');
@@ -224,17 +227,17 @@
     const a=match?.analysis,made=a?.units_made&&Number.isFinite(a.units_made.until_seconds)&&a.units_made.own&&a.units_made.opponent?a.units_made:null;
     const madeWhy=()=>{
       const rev=Number(a?.analysis_revision)||0,build=Number(a?.game_build);
-      if(!a)return '분석이 없는 경기예요.';
-      if(build&&build!==188329)return `게임 버전(빌드 ${build})이 달라 경기 재현을 하지 않았어요.`;
-      if(rev<46)return `예전 분석(개정 ${rev||'?'})이에요. 자동 수집에서 다시 분석되면 나와요.`;
-      if((a.opponents||[]).length!==1)return '1대1이 아닌 경기는 재현하지 않아요.';
-      return '이 경기는 엔진 재현이 원본과 맞는 구간이 없어요.';
+      if(!a)return t('why.noAnalysis');
+      if(build&&build!==188329)return t('why.otherBuild',{build});
+      if(rev<46)return t('why.oldRev',{rev:rev||'?'});
+      if((a.opponents||[]).length!==1)return t('why.not1v1');
+      return t('why.noEngineSpan');
     };
     const basis=()=>category==='unit_orders'
-      ?(made?`<b>${fmtTime(made.until_seconds)}</b>까지 나온 유닛 수예요${Number.isFinite(a.duration_game_seconds)?`(경기 ${fmtTime(a.duration_game_seconds)})`:''}. 엔진이 원본과 똑같이 재현한 구간만 셌어요.`
-        :`<b>요청</b> 수예요. 나온 수는 세지 못했어요. ${esc(madeWhy())} 요청은 누른 수라, 자원이 모자라 거절됐거나 취소한 것도 들어 있어요.`)
-      :category==='building_orders'?'건설 명령을 내린 횟수예요. 완공됐는지, 취소·파괴됐는지는 리플에 없어요.'
-      :'처음 누른 시각이에요. 연구가 끝난 시각이 아니고, 취소됐거나 자원이 모자라 거절됐을 수 있어요.';
+      ?(made?t('prod.madeBasis',{until:`<b>${fmtTime(made.until_seconds)}</b>`,total:Number.isFinite(a.duration_game_seconds)?t('prod.matchLen',{d:fmtTime(a.duration_game_seconds)}):''})
+        :t('prod.reqBasis',{why:esc(madeWhy())}))
+      :category==='building_orders'?t('prod.buildBasis')
+      :t('prod.researchBasis');
     const renderProduction=()=>{
       const query=search.value.trim().toLocaleLowerCase();
       root.querySelector('#production-basis').innerHTML=basis();
@@ -246,17 +249,17 @@
         // one kind of number per table (user 12-04): what came out as a bare number, or a request labelled as a request
         if(made){const real=made[side?'opponent':'own'][k]??0;return !v&&!real?'<span class="no-record">—</span>':`<strong class="cell-value">${number(real)}</strong>`;}
         if(!v)return '<span class="no-record">—</span>';
-        return `<strong class="cell-value">요청 ${number(v.requested_amount)}</strong><small class="cell-meta">첫 요청 ${fmtTime(v.first_seconds)}</small>${v.unknown_amount_commands?'<small class="cell-meta">일부 수량 판독 불가</small>':''}`;
+        return `<strong class="cell-value">${t('prod.req',{n:number(v.requested_amount)})}</strong><small class="cell-meta">${t('prod.firstReq',{time:fmtTime(v.first_seconds)})}</small>${v.unknown_amount_commands?`<small class="cell-meta">${t('prod.unreadable')}</small>`:''}`;
       };
       const cell=(v,k,side)=>{
         if(category==='unit_orders')return unitCell(v,k,side);
         if(!v)return '<span class="no-record">—</span>';
-        const value=category==='unit_orders'?`요청 ${number(v.requested_amount)}`:category==='building_orders'?`${number(v.commands)}회`:fmtTime(v.first_seconds);
-        const meta=category==='research_orders'?`${number(v.commands)}회 요청`:`첫 요청 ${fmtTime(v.first_seconds)}${category==='unit_orders'?' · '+number(v.commands)+'회':''}`;
-        return `<strong class="cell-value">${value}</strong><small class="cell-meta">${meta}</small>${v.negative_amount?`<small class="cell-meta">음수 수량 ${number(v.negative_amount)}</small>`:''}${v.unknown_amount_commands?'<small class="cell-meta">일부 수량 판독 불가</small>':''}`;
+        const value=category==='unit_orders'?t('prod.req',{n:number(v.requested_amount)}):category==='building_orders'?t('common.times',{n:number(v.commands)}):fmtTime(v.first_seconds);
+        const meta=category==='research_orders'?t('prod.reqTimes',{n:number(v.commands)}):t('prod.firstReq',{time:fmtTime(v.first_seconds)})+(category==='unit_orders'?' · '+t('common.times',{n:number(v.commands)}):'');
+        return `<strong class="cell-value">${value}</strong><small class="cell-meta">${meta}</small>${v.negative_amount?`<small class="cell-meta">${t('prod.negative',{n:number(v.negative_amount)})}</small>`:''}${v.unknown_amount_commands?`<small class="cell-meta">${t('prod.unreadable')}</small>`:''}`;
       };
-      root.querySelector('#production-count').textContent=`${keys.length}종`;
-      root.querySelector('#production-table').innerHTML=keys.length?`<table class="timeline comparison data-table"><thead><tr><th scope="col">항목</th><th scope="col">나</th><th scope="col">상대</th></tr></thead><tbody>${keys.map(k=>`<tr><th scope="row">${esc(label(k))}</th><td>${cell(mine[category]?.[k],k,0)}</td><td>${cell(theirs[category]?.[k],k,1)}</td></tr>`).join('')}</tbody></table>`:'<p class="panel-empty">'+(query?'검색 결과 없음':'분석된 기록 없음')+'</p>';
+      root.querySelector('#production-count').textContent=t('prod.kinds',{n:keys.length});
+      root.querySelector('#production-table').innerHTML=keys.length?`<table class="timeline comparison data-table"><thead><tr><th scope="col">${t('common.item')}</th><th scope="col">${t('common.me')}</th><th scope="col">${t('common.opp')}</th></tr></thead><tbody>${keys.map(k=>`<tr><th scope="row">${esc(label(k))}</th><td>${cell(mine[category]?.[k],k,0)}</td><td>${cell(theirs[category]?.[k],k,1)}</td></tr>`).join('')}</tbody></table>`:'<p class="panel-empty">'+t(query?'prod.noResults':'prod.noRecords')+'</p>';
     };
     root.querySelectorAll('[data-category]').forEach(b=>b.addEventListener('click',()=>keepPlace(b,()=>{
       category=b.dataset.category;search.value='';
@@ -270,14 +273,14 @@
     const civs=[match.analysis?.civilization||match.civilization,other?.civilization];
     const choice=match.civ_choice||{},pids=[(match.players||[]).find(p=>p.is_self)?.profile_id,(match.players||[]).find(p=>!p.is_self)?.profile_id],fromChoice=Number(match.analysis?.analysis_revision)>=30,civRandoms=[0,1].map(i=>Object.hasOwn(choice,String(pids[i]))?choice[String(pids[i])]===true:fromChoice&&[match.analysis?.random_civ,other?.random_civ][i]===true);
     const mapHost=root.querySelector('#building-map-host');
-    mapHost.innerHTML=mapData?`<div class="map-toolbar"><div class="map-legend">${civBadge(civs[0],'나',civRandoms[0])}${civBadge(civs[1],'상대',civRandoms[1])}</div><div class="map-focus"><button data-map-focus="all" aria-pressed="true">전체 맵</button><button data-map-focus="mine" aria-pressed="false">내 본진</button><button data-map-focus="theirs" aria-pressed="false">상대 본진</button>${Array.isArray(mapData.command_activity)?'<button id="map-activity" aria-pressed="true">유닛 지시</button>':''}<button class="map-expand" data-map-expand aria-pressed="false">크게 보기</button></div></div><canvas id="building-map" width="720" height="420" role="img" aria-label="실제 지형과 양측 건설·이동 지시 위치"></canvas><p id="building-map-info" class="compact-note" aria-live="polite">${Array.isArray(mapData.command_activity)?'원은 최근 30초의 지시 지점, 숫자는 선택 수예요.'+(Number.isFinite(mapData.command_units_until)?` 옆 글자는 움직인 유닛이에요(재시뮬레이션이 원본과 맞는 ${fmtTime(mapData.command_units_until)}까지만).`:''):'유닛 지시는 이 경기 재분석 후 표시돼요.'}</p>`:'<p class="compact-note">이 경기의 맵 자료는 다음 재분석 후 표시돼요.</p>';
+    mapHost.innerHTML=mapData?`<div class="map-toolbar"><div class="map-legend">${civBadge(civs[0],'나',civRandoms[0])}${civBadge(civs[1],'상대',civRandoms[1])}</div><div class="map-focus"><button data-map-focus="all" aria-pressed="true">${t('flow.wholeMap')}</button><button data-map-focus="mine" aria-pressed="false">${t('flow.myBase')}</button><button data-map-focus="theirs" aria-pressed="false">${t('flow.theirBase')}</button>${Array.isArray(mapData.command_activity)?`<button id="map-activity" aria-pressed="true">${t('flow.unitCommands')}</button>`:''}<button class="map-expand" data-map-expand aria-pressed="false">${t('flow.enlarge')}</button></div></div><canvas id="building-map" width="720" height="420" role="img" aria-label="${t('flow.mapLabel')}"></canvas><p id="building-map-info" class="compact-note" aria-live="polite">${Array.isArray(mapData.command_activity)?t('flow.mapInfo')+(Number.isFinite(mapData.command_units_until)?t('flow.mapUnits',{time:fmtTime(mapData.command_units_until)}):''):t('flow.mapLater')}</p>`:`<p class="compact-note">${t('flow.noMapData')}</p>`;
     // Enlarged map: hide everything but the replay controls and the map; Esc or the button returns.
     const dialog=document.querySelector('#match-dialog');
     dialog?.classList?.remove('map-full');
     root.querySelector('[data-map-expand]')?.addEventListener('click',e=>{
       const on=!dialog?.classList?.contains('map-full');
       dialog?.classList?.toggle('map-full',on);
-      e.currentTarget.setAttribute('aria-pressed',String(on));e.currentTarget.textContent=on?'작게 보기':'크게 보기';
+      e.currentTarget.setAttribute('aria-pressed',String(on));e.currentTarget.textContent=t(on?'flow.shrink':'flow.enlarge');
       const body=root.querySelector('.review-body');if(on&&body)body.scrollTop=0;
     });
     // The map takes the height left under the sticky controls (measured, so it fits whatever the header and strip take).
@@ -300,7 +303,7 @@
     const start=(mine.recording_restored||theirs.recording_restored)&&Number.isFinite(first)?first:0;
     seek.min=String(start);seek.max=String(end);seek.value=String(start);
     let cursor=start,timer=null,lastTick=0;
-    const showPlaying=playing=>{const text=playing?'일시정지':'재생';play.setAttribute('aria-pressed',String(playing));play.setAttribute('aria-label',text);play.title=text;};
+    const showPlaying=playing=>{const text=t(playing?'flow.pause':'flow.play');play.setAttribute('aria-pressed',String(playing));play.setAttribute('aria-label',text);play.title=text;};
     const stop=()=>{if(timer!==null)clearInterval(timer);timer=null;showPlaying(false);};
     let syncFieldClock=()=>{};
     const drawPlayer=()=>{
@@ -348,19 +351,19 @@
     }
     const range=root.querySelector('#timeline-range');
     const intervals=[...new Set(events.map(e=>Math.floor(e.seconds/300)))];
-    range.innerHTML='<option value="all">전체 시간</option>'+intervals.map(i=>`<option value="${i}">${i*5}–${(i+1)*5}분</option>`).join('');
+    range.innerHTML=`<option value="all">${t('flow.wholeTime')}</option>`+intervals.map(i=>`<option value="${i}">${t('flow.minRange',{a:i*5,b:(i+1)*5})}</option>`).join('');
     let side='both',page=0;
     const kind=root.querySelector('#timeline-kind'),size=15;
     const renderTimeline=()=>{
       const filtered=events.filter(e=>(side==='both'||e.side===side)&&(kind.value==='all'||(e.kind===kind.value)||(kind.value==='QUEUE'&&['DE_QUEUE','MULTIQUEUE'].includes(e.kind)))&&(range.value==='all'||Math.floor(e.seconds/300)===Number(range.value)));
       const rows=timelineRows(filtered);
       const pages=Math.max(1,Math.ceil(rows.length/size));page=Math.min(page,pages-1);
-      root.querySelector('#timeline-count').textContent=`${number(filtered.length)}개 기록`;
+      root.querySelector('#timeline-count').textContent=t('flow.count',{n:number(filtered.length)});
       root.querySelector('#timeline-page').textContent=`${page+1} / ${pages}`;
       root.querySelector('#timeline-prev').disabled=page===0;
       root.querySelector('#timeline-next').disabled=page>=pages-1;
       const visible=rows.slice(page*size,(page+1)*size);
-      root.querySelector('#timeline-table').innerHTML=visible.length?splitTimeline(visible,civs,civRandoms):'<p class="panel-empty">이 조건의 명령 없음</p>';
+      root.querySelector('#timeline-table').innerHTML=visible.length?splitTimeline(visible,civs,civRandoms):`<p class="panel-empty">${t('flow.noCommands')}</p>`;
     };
     root.querySelectorAll('[data-side]').forEach(b=>b.addEventListener('click',()=>{
       side=b.dataset.side;page=0;
@@ -386,24 +389,24 @@
     $('#player-name').textContent = report.profile?.name || selectedName;
     $('#stat-games').textContent = number(matches.length);
     $('#stat-win').textContent = known.length ? `${Math.round(wins/known.length*100)}%` : '—';
-    $('#stat-record').textContent = known.length ? `${wins}승 ${known.length-wins}패 · 저장된 경기 기준` : '결과 확인 경기 기준';
+    $('#stat-record').textContent = known.length ? t('stats.record',{w:wins,l:known.length-wins}) : t('stats.knownBasis');
     $('#stat-rating').textContent = number(latestRated?.rating_after);
     const delta = latestRated && Number.isFinite(latestRated.rating_before) ? latestRated.rating_after-latestRated.rating_before : null;
-    $('#stat-delta').textContent = delta !== null ? `직전 경기 ${delta>0?'+':''}${delta} · 경기 유형별 차이 있음` : '레이팅 없음';
+    $('#stat-delta').textContent = delta !== null ? t('stats.delta',{d:`${delta>0?'+':''}${delta}`}) : t('stats.noRating');
     $('#stat-analysis').textContent = number(matches.filter(m=>m.analysis_status==='complete').length);
     const [eapmOwn,eapmOpp,eapmCount]=eapmMedians();
     $('#stat-eapm').textContent = number(eapmOwn===null?null:Math.round(eapmOwn));
-    $('#stat-eapm-note').textContent = eapmCount ? `분석 ${eapmCount}경기 · 상대 중앙값 ${number(Math.round(eapmOpp))}` : '분석된 경기 없음';
+    $('#stat-eapm-note').textContent = eapmCount ? t('stats.eapmNote',{n:eapmCount,m:number(Math.round(eapmOpp))}) : t('stats.noAnalysed');
     $('#match-count').textContent=number(matches.length);
-    $('#updated').textContent = `최근 수집 · ${date(report.updated_at)}`;
+    $('#updated').textContent = t('stats.updated',{date:date(report.updated_at)});
     const c = $('#connection');
     c.className = 'connection'+(report.sync_error?' error':'');
-    if(report.sync_error) c.innerHTML=`<div class="text"><strong>수집 실패</strong><p>${esc(report.sync_error)} 마지막 확인: ${esc(date(report.last_checked_at))}</p></div><button class="connect">연결 확인</button>`;
-    else if(report.pending_profile)c.innerHTML=`<div class="text"><strong>${esc(selectedName)}</strong> <small class="profile-context">· 현재 보는 유저</small><p>저장된 경기가 없어요. 지금 수집을 눌러 주세요.</p></div><button class="connect">계정 정보</button>`;
-    else if(report.profile?.id) c.innerHTML=`<div class="text"><strong>${esc(report.profile.name)}</strong> <small class="profile-context">· 현재 보는 유저</small></div><button class="connect">계정 정보</button>`;
-    else c.innerHTML='<div class="text"><strong>계정 연결 대기</strong><p>ssapo · 최초 수집 필요.</p></div><button class="connect">계정 정보</button>';
+    if(report.sync_error) c.innerHTML=`<div class="text"><strong>${t('conn.failed')}</strong><p>${esc(t('conn.lastChecked',{error:report.sync_error,date:date(report.last_checked_at)}))}</p></div><button class="connect">${t('conn.check')}</button>`;
+    else if(report.pending_profile)c.innerHTML=`<div class="text"><strong>${esc(selectedName)}</strong> <small class="profile-context">${t('conn.viewing')}</small><p>${t('conn.noMatches')}</p></div><button class="connect">${t('conn.account')}</button>`;
+    else if(report.profile?.id) c.innerHTML=`<div class="text"><strong>${esc(report.profile.name)}</strong> <small class="profile-context">${t('conn.viewing')}</small></div><button class="connect">${t('conn.account')}</button>`;
+    else c.innerHTML=`<div class="text"><strong>${t('conn.waiting')}</strong><p>${t('conn.firstRun')}</p></div><button class="connect">${t('conn.account')}</button>`;
     const collectLink=document.createElement('button');
-    collectLink.className='collect-now';collectLink.textContent=collectBusy?'수집 중…':'지금 수집';collectLink.disabled=collectBusy;
+    collectLink.className='collect-now';collectLink.textContent=t(collectBusy?'conn.collecting':'conn.collect');collectLink.disabled=collectBusy;
     collectLink.addEventListener('click',requestCollection);
     c.insertBefore(collectLink,c.querySelector('.connect'));
     c.querySelector('.connect')?.addEventListener('click',openSettings);
@@ -415,47 +418,47 @@
   const civIconFiles={Maya:'mayans'};
   // random_civ before analysis revision 30 was the lobby's random-preference setting (prefer_random),
   // not whether the civ was drawn at random; from 30 it is the header's civ choice (1 = Random).
-  const randomMark='<span class="civ-random" title="랜덤으로 정해진 문명"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="1.5" width="13" height="13" rx="3"/><circle cx="5.2" cy="5.2" r="1.25"/><circle cx="10.8" cy="10.8" r="1.25"/><circle cx="8" cy="8" r="1.25"/></svg>랜덤</span>';
+  const randomMark=()=>`<span class="civ-random" title="${t('civ.randomTitle')}"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="1.5" width="13" height="13" rx="3"/><circle cx="5.2" cy="5.2" r="1.25"/><circle cx="10.8" cy="10.8" r="1.25"/><circle cx="8" cy="8" r="1.25"/></svg>${t('civ.random')}</span>`;
   // civ_choice ({profile id: drawn at random}) is read from the replay header for every stored match;
   // an analysis of revision 30+ holds the same for a 1v1. Older values were the lobby preference.
   const drawnAtRandom=(m,pid,value)=>{const c=m?.civ_choice;if(c&&pid!=null&&Object.hasOwn(c,String(pid)))return c[String(pid)]===true;return Number(m?.analysis?.analysis_revision)>=30&&value===true;};
   // why the resource charts of the numbers tab are empty — said inside each chart's own section (APP-20)
   function curveWhy(a){
     const rev=revOf(a);
-    return rev<10?`예전 분석(개정 ${rev||'?'})이라 자원 기록을 읽지 않았어요. 다시 분석되면 나와요.`:'이 리플에서 자원 기록을 읽지 못했어요.';
+    return rev<10?t('why.oldNoCurve',{rev:rev||'?'}):t('why.noCurve');
   }
   function incomeWhy(a){
     const rev=revOf(a),build=Number(a?.game_build);
-    if(build&&build!==188329)return `이 경기는 게임 버전(빌드 ${build})이 달라 경기 재현을 하지 않았어요. 재현은 빌드 188329 경기만 돼요.`;
-    if(rev<15)return `예전 분석(개정 ${rev||'?'})이에요. 자동 수집에서 다시 분석되면 나와요.`;
-    return '엔진 재현이 원본과 맞는 구간이 5분 미만이거나 사이트에서 직접 수집한 경기라 수입 그래프를 만들 수 없어요.';
+    if(build&&build!==188329)return t('why.otherBuildIncome',{build});
+    if(rev<15)return t('why.oldRev',{rev:rev||'?'});
+    return t('why.shortEngine');
   }
   function noAnalysis(m){
-    const text={unavailable:'리플을 받지 못해 분석이 없어요.',parser_error:'리플을 분석하지 못했어요.'}[m.analysis_status];
+    const text={unavailable:t('why.unavailable'),parser_error:t('why.parserError')}[m.analysis_status];
     // APP-32: a failed analysis also shows the recorded cause (from 12-06 on)
-    const cause=m.analysis_status==='parser_error'&&m.analysis_error?` 원인: ${m.analysis_error}`:m.analysis_status==='parser_error'?' 원인은 기록되지 않았어요(12-06 전 실패) — 다음 수집 때 한 번 더 시도해서 원인을 남겨요.':'';
-    return (m.analysis_note||text||'아직 분석 전이에요. 다음 수집 때 분석돼요.')+cause;
+    const cause=m.analysis_status==='parser_error'&&m.analysis_error?t('why.cause',{e:m.analysis_error}):m.analysis_status==='parser_error'?t('why.causeMissing'):'';
+    return (m.analysis_note||text||t('why.pending'))+cause;
   }
   function civBadge(civ,side,random){
-    const name=civNames[civ]||civ||'문명 확인 전';
-    const icon=Object.hasOwn(civNames,civ)?`<img src="assets/civs/${civIconFiles[civ]||civ.toLowerCase()}.png" alt="" width="28" height="28" loading="lazy"${window.SSAPOCivInfo?.lines(civ)?` data-civ="${esc(civ)}" data-civ-name="${esc(name)}" aria-label="${esc(name)} 문명 특성"`:''}>`:'';
-    return `<span class="civ-badge ${side==='나'?'own-civ':'opponent-civ'}"${window.SSAPOCivInfo?.lines(civ)?'':` title="${esc(civ||name)}"`}><small>${esc(side)}</small>${icon}<span>${esc(name)}</span>${random===true?randomMark:''}</span>`;
+    const name=(english()?civ:civNames[civ]||civ)||t('civ.unknown');
+    const icon=Object.hasOwn(civNames,civ)?`<img src="assets/civs/${civIconFiles[civ]||civ.toLowerCase()}.png" alt="" width="28" height="28" loading="lazy"${window.SSAPOCivInfo?.lines(civ)?` data-civ="${esc(civ)}" data-civ-name="${esc(name)}" aria-label="${esc(t('civ.traits',{name}))}"`:''}>`:'';
+    return `<span class="civ-badge ${side==='나'?'own-civ':'opponent-civ'}"${window.SSAPOCivInfo?.lines(civ)?'':` title="${esc(civ||name)}"`}><small>${esc(side==='나'?t('common.me'):side==='상대'?t('common.opp'):side)}</small>${icon}<span>${esc(name)}</span>${random===true?randomMark():''}</span>`;
   }
   // 경기 종류: 게임 서버 match type 번호. GetAvailableLeaderboards의 leaderboardmap과 aoe2companion의 경기별 순위표 이름으로 확인(2026-11-26).
   // 랭크 = 순위표가 걸린 경기, 빠대 = 빠른 대전(Quick Play 자동 매칭), 이벤트 = Red Bull Wololo 이벤트 매칭, 일반 = 순위 없는 방.
-  const MATCH_KINDS={6:['rank','랭크 1대1 랜덤맵'],26:['rank','랭크 1대1 제국 전쟁'],2:['rank','랭크 1대1 데스매치'],60:['rank','랭크 1대1 데스매치 (방)'],120:['rank','랭크 1대1 로마의 귀환'],18:['quick','빠른 대전 1대1 랜덤맵'],11:['quick','빠른 대전 1대1 데스매치'],122:['event','Red Bull Wololo 이벤트 매칭'],124:['event','Red Bull Wololo 이벤트 매칭'],0:['custom','순위 없는 방']};
-  const KIND_LABELS={rank:'랭크',quick:'빠대',event:'이벤트',custom:'일반',other:'기타'};
-  function matchKind(m){const k=MATCH_KINDS[m.match_type_id];return k?{key:k[0],title:k[1]}:{key:'other',title:Number.isFinite(m.match_type_id)?`경기 종류 번호 ${m.match_type_id}`:'경기 종류 정보 없음'};}
-  function kindBadge(m){const k=matchKind(m);return `<span class="kind-tag kind-${k.key}" title="${esc(k.title)}">${KIND_LABELS[k.key]}</span>`;}
+  const MATCH_KINDS={6:['rank','kind.6'],26:['rank','kind.26'],2:['rank','kind.2'],60:['rank','kind.60'],120:['rank','kind.120'],18:['quick','kind.18'],11:['quick','kind.11'],122:['event','kind.rbw'],124:['event','kind.rbw'],0:['custom','kind.0']};
+  const kindLabel=key=>t('kind.'+key);
+  function matchKind(m){const k=MATCH_KINDS[m.match_type_id];return k?{key:k[0],title:t(k[1])}:{key:'other',title:Number.isFinite(m.match_type_id)?t('kind.number',{n:m.match_type_id}):t('kind.unknown')};}
+  function kindBadge(m){const k=matchKind(m);return `<span class="kind-tag kind-${k.key}" title="${esc(k.title)}">${kindLabel(k.key)}</span>`;}
   // The opponent's ranked 1v1 rating, read when the match was stored (not at match time): shown for quick play too.
   function rankedText(m,long) {
     const others=(m.players||[]).filter(p=>!p.is_self);
     if(others.length!==1)return '';
     const r=others[0].ranked_1v1;
-    if(!r)return long?'상대 랭크 ELO는 아직 조회 전이에요':'랭크 ELO 조회 전';
-    if(!Number.isFinite(r.rating))return long?'상대는 랭크 1대1 기록이 없어요':'랭크 기록 없음';
+    if(!r)return t(long?'elo.notYet':'elo.notYetShort');
+    if(!Number.isFinite(r.rating))return t(long?'elo.none':'elo.noneShort');
     const when=Date.parse(r.checked_at);
-    return long?`상대 랭크 1대1 ELO ${number(r.rating)} · ${number(r.games)}판${Number.isFinite(when)?` · ${date(when/1000).split(' ').slice(0,2).join(' ')} 조회`:''}`:`랭크 ELO ${number(r.rating)}`;
+    return long?t('elo.long',{r:number(r.rating),g:number(r.games)})+(Number.isFinite(when)?t('elo.checked',{d:date(when/1000).split(' ').slice(0,2).join(' ').replace(/,$/,'')}):''):t('elo.short',{r:number(r.rating)});
   }
   function matchCivs(m){
     const own=m.analysis?.civilization||m.civilization;
@@ -468,13 +471,13 @@
     const matches=(report.matches||[]).filter(m=>(filter==='all'||m.result===filter)&&(kindFilter==='all'||matchKind(m).key===kindFilter));
     const list=$('#matches');
     if(!matches.length) {
-      list.innerHTML = `<div class="empty"><h3>${filter==='all'&&kindFilter==='all'?'경기 기록 없음':'해당 경기 없음'}</h3>${kindFilter!=='all'?`<p class="compact-note">저장된 경기 중 '${KIND_LABELS[kindFilter]}' 경기가 없어요.</p>`:''}</div>`;
+      list.innerHTML = `<div class="empty"><h3>${t(filter==='all'&&kindFilter==='all'?'list.empty':'list.emptyFilter')}</h3>${kindFilter!=='all'?`<p class="compact-note">${t('list.emptyKind',{kind:kindLabel(kindFilter)})}</p>`:''}</div>`;
     } else {
-      const labels={complete:'분석 완료',unavailable:'리플을 받지 못했어요',parser_error:'분석하지 못했어요',pending:'분석 대기'};
+      const labels=Object.fromEntries(['complete','unavailable','parser_error','pending'].map(k=>[k,t('status.'+k)]));
       list.innerHTML=matches.slice(0,visible).map(m=>{
         const opponent=(m.players||[]).filter(p=>!p.is_self).map(p=>p.name).join(', ');
         const status=Object.hasOwn(labels,m.analysis_status)?m.analysis_status:'pending';
-        return `<button class="match" data-match="${Number(m.id)}" aria-label="${esc(m.map)} ${m.result==='win'?'승리':m.result==='loss'?'패배':'결과 미확인'} 경기 복기"><span class="result ${m.result==='loss'?'loss':m.result==='win'?'':'unknown'}">${m.result==='win'?'W':m.result==='loss'?'L':'?'}</span><span class="match-info"><h3>${kindBadge(m)}${esc(m.map)}${window.SSAPOHousing?.badge(m.analysis?.housing)||''}</h3>${matchCivs(m)}<span class="match-opponent">vs ${esc(opponent||'상대 정보 없음')}${rankedText(m)?` <span class="ranked-elo">${rankedText(m)}</span>`:''} · ${esc(date(m.started_at))} <small class="match-id">#${Number(m.id)}</small></span>${verdictLine(m)}</span><span class="match-right"><span class="rating" title="경기 전 → 경기 후">${number(m.rating_before)} → ${number(m.rating_after)}</span><span class="tag ${status}">${labels[status]}</span></span></button>`;
+        return `<button class="match" data-match="${Number(m.id)}" aria-label="${esc(t('list.aria',{map:m.map,result:t(m.result==='win'?'result.win':m.result==='loss'?'result.loss':'result.unknown')}))}"><span class="result ${m.result==='loss'?'loss':m.result==='win'?'':'unknown'}">${m.result==='win'?'W':m.result==='loss'?'L':'?'}</span><span class="match-info"><h3>${kindBadge(m)}${esc(m.map)}${window.SSAPOHousing?.badge(m.analysis?.housing)||''}</h3>${matchCivs(m)}<span class="match-opponent">vs ${esc(opponent||t('list.noOpponent'))}${rankedText(m)?` <span class="ranked-elo">${rankedText(m)}</span>`:''} · ${esc(date(m.started_at))} <small class="match-id">#${Number(m.id)}</small></span>${verdictLine(m)}</span><span class="match-right"><span class="rating" title="${t('list.ratingTitle')}">${number(m.rating_before)} → ${number(m.rating_after)}</span><span class="tag ${status}">${labels[status]}</span></span></button>`;
       }).join('');
       list.querySelectorAll('[data-match]').forEach(b=>b.addEventListener('click',()=>openMatch(Number(b.dataset.match))));
     }
@@ -490,155 +493,162 @@
   // APP-30: the one-line conclusion on top of the 복기 tab, in every match
   function verdictCard(m){
     const v=window.SSAPOVerdict?.of(m);if(!v)return '';
-    return `<section class="verdict-card verdict-${v.tone}" data-section="verdict"><span class="verdict-label">${esc(v.label)}</span><strong>${esc(v.text)}</strong><small>명령·도달 기록 기준이에요. 교전·손실은 리플에 없어서 원인을 단정하진 않아요.</small></section>`;
+    return `<section class="verdict-card verdict-${v.tone}" data-section="verdict"><span class="verdict-label">${esc(v.label)}</span><strong>${esc(v.text)}</strong><small>${t('verdict.note')}</small></section>`;
   }
   function openSettings() {
     $('#settings-profile').textContent=`${report.profile?.name||selectedName} · ID ${selectedProfile} · 1v1`;
-    $('#settings-profile-link').textContent=selectedProfile===26260702?'AoE2 Insights 프로필':'AoE II Companion 프로필';
+    $('#settings-profile-link').textContent=t(selectedProfile===26260702?'settings.insights':'settings.companion');
     $('#settings-profile-link').href=selectedProfile===26260702?'https://www.aoe2insights.com/user/13810994/':`https://www.aoe2companion.com/players/${selectedProfile}`;
-    $('#settings-collection-note').textContent='이 화면의 지금 수집을 누르면 GitHub 화면 이동 없이 수집해요. 무료 서버가 쉬고 있으면 시작까지 약 1분 걸릴 수 있어요.';
-    $('#settings-dialog').showModal();
+    $('#settings-collection-note').textContent=t('settings.collectNote');
+    $('#lang-select').value=I18N.lang();
+    if(!$('#settings-dialog').open)$('#settings-dialog').showModal();
   }
   function reviewSignals(match) {
     const a=match.analysis, other=a?.opponents?.length===1?a.opponents[0]:null;
     if(!other)return [];
     const mine=a.metrics||{}, theirs=other.metrics||{}, signals=[];
-    const add=(positive,title,evidence,meaning)=>signals.push({positive,title,evidence,meaning});
+    const add=(positive,title,evidence,meaning,stage='전체')=>signals.push({positive,title,evidence,meaning,stage});
     const ages=['봉건','성주','왕정'];
     for(const age of ages){
       const hasArrival=Number.isFinite(mine.age_checkpoints?.[age]?.reached_seconds)&&Number.isFinite(theirs.age_checkpoints?.[age]?.reached_seconds);
       const left=hasArrival?mine.age_checkpoints[age].reached_seconds:mine.age_commands?.[age],right=hasArrival?theirs.age_checkpoints[age].reached_seconds:theirs.age_commands?.[age];
       if(!Number.isFinite(left)||!Number.isFinite(right)||Math.abs(right-left)<10)continue;
       const lead=right-left;
-      add(lead>0,`${age} ${hasArrival?'도달':'전환 명령'} ${Math.round(Math.abs(lead))}초 ${lead>0?'앞섬':'늦음'}`,
-        `나 ${fmtTime(left)} · 상대 ${fmtTime(right)}`,
-        hasArrival?(lead>0?'시스템 알림에서 시대 도달이 빨랐음. 그 뒤 병력 생산·기술 활용·실제 교전을 확인.':'상대가 새 시대에 먼저 도달. 그 시간 동안의 병력 생산·업그레이드·교전을 확인.'):(lead>0?'상대보다 전환을 먼저 지시. 시대가 바뀐 시각과 병력 투입도 빨랐는지 확인.':'상대가 전환을 먼저 지시. 앞선 시점을 상대가 활용했는지 확인.'));
+      add(lead>0,t('sig.age',{age:ageName(age),what:t(hasArrival?'sig.reach':'sig.cmd'),n:Math.round(Math.abs(lead)),dir:t(lead>0?'sig.ahead':'sig.behind')}),
+        t('common.meOpp',{a:fmtTime(left),b:fmtTime(right)}),
+        t(hasArrival?(lead>0?'sig.m1':'sig.m2'):(lead>0?'sig.m3':'sig.m4')),age);
     }
     const compareArrivals=['봉건','성주'].every(age=>[mine,theirs].every(p=>Number.isFinite(p.age_checkpoints?.[age]?.reached_seconds)));
     const comparisonTime=(p,age)=>compareArrivals?p.age_checkpoints[age].reached_seconds:p.age_commands?.[age];
     const f1=comparisonTime(mine,'봉건'),f2=comparisonTime(theirs,'봉건');
     const c1=comparisonTime(mine,'성주'),c2=comparisonTime(theirs,'성주');
     if([f1,f2,c1,c2].every(Number.isFinite)&&f1>f2+10&&c1<c2){
-      add(true,`봉건 ${compareArrivals?'도달':'전환 명령'} 열세를 성주에서 역전`,
-        `봉건 ${Math.round(f1-f2)}초 뒤 → 성주 ${Math.round(c2-c1)}초 앞`,
-        `${compareArrivals?'시대 도달 알림':'전환 명령'} 기준. 상대의 병력·경제 투자 차이와 함께 복기.`);
+      add(true,t('sig.rev',{what:t(compareArrivals?'sig.reach':'sig.cmd')}),
+        t('sig.revEv',{a:Math.round(f1-f2),b:Math.round(c2-c1)}),
+        t('sig.revM',{basis:t(compareArrivals?'sig.basisNotice':'sig.basisCmd')}),'봉건');
     }
     const combatTechs={'Scale Barding Armor':'기병 방어 1단계','Chain Barding Armor':'기병 방어 2단계','Plate Barding Armor':'기병 방어 3단계','Scale Mail Armor':'보병 방어 1단계','Chain Mail Armor':'보병 방어 2단계','Plate Mail Armor':'보병 방어 3단계','Padded Archer Armor':'궁사 방어 1단계','Leather Archer Armor':'궁사 방어 2단계','Ring Archer Armor':'궁사 방어 3단계','Fletching':'원거리 공격 1단계','Bodkin Arrow':'원거리 공격 2단계','Bracer':'원거리 공격 3단계','Forging':'근접 공격 1단계','Iron Casting':'근접 공격 2단계','Blast Furnace':'근접 공격 3단계','Bloodlines':'혈통','Ballistics':'탄도학'};
     const upgrades=[];
     for(const [tech,label] of Object.entries(combatTechs)){
       const left=mine.first_research_commands?.[tech],right=theirs.first_research_commands?.[tech];
       if(!Number.isFinite(left)||!Number.isFinite(right)||Math.abs(right-left)<30)continue;
-      upgrades.push({label,left,right,gap:right-left});
+      upgrades.push({label:english()?tech:label,left,right,gap:right-left});
     }
     upgrades.sort((a,b)=>Math.abs(b.gap)-Math.abs(a.gap));
-    for(const u of upgrades.slice(0,2))add(u.gap>0,`${u.label} 명령 ${Math.round(Math.abs(u.gap))}초 ${u.gap>0?'앞섬':'늦음'}`,
-      `나 ${fmtTime(u.left)} · 상대 ${fmtTime(u.right)}`,
-      u.gap>0?'상대의 동일 업그레이드 지시가 늦었음. 연구 완료 전후 실제 교전이 있었는지 확인.':'상대가 동일 업그레이드를 먼저 지시. 그 차이가 있던 구간의 교전 확인.');
+    for(const u of upgrades.slice(0,2))add(u.gap>0,t('sig.tech',{name:u.label,n:Math.round(Math.abs(u.gap)),dir:t(u.gap>0?'sig.ahead':'sig.behind')}),
+      t('common.meOpp',{a:fmtTime(u.left),b:fmtTime(u.right)}),
+      t(u.gap>0?'sig.t1':'sig.t2'));
     return signals;
   }
   function findingCard(f,opponent=false) {
     const evidence=opponent?f.evidence.replace(/나 (?=\d)/g,'__PLAYER__ ').replace(/상대 (?=\d)/g,'나 ').replace(/__PLAYER__ /g,'상대 '):f.evidence;
-    return `<article class="signal-card ${f.kind==='review'?'negative':f.kind==='advantage'?'positive':'investment'}"><span class="finding-stage">${esc(f.stage)} · ${f.kind==='review'?'먼저 볼 점':f.kind==='advantage'?'앞선 부분':'생산 차이'}</span><h4>${esc(f.title)}</h4><p>${esc(evidence)}</p><details><summary>${opponent?'상대 복기 팁':'복기 팁'}</summary><p>${esc(f.action)}</p></details></article>`;
+    return `<article class="signal-card ${f.kind==='review'?'negative':f.kind==='advantage'?'positive':'investment'}"><span class="finding-stage">${esc(ageName(f.stage))} · ${t(f.kind==='review'?'review.kindReview':f.kind==='advantage'?'review.kindAhead':'review.kindProduction')}</span><h4>${esc(f.title)}</h4><p>${esc(evidence)}</p><details><summary>${t(opponent?'review.oppTip':'review.tip')}</summary><p>${esc(f.action)}</p></details></article>`;
   }
   // One card per comparison, told once from my side (review revision 3): the same cards in the same order in every
   // match; a card with nothing to compare says why instead of disappearing.
   function comparisonCard(c) {
-    const tone={ahead:['positive','내가 앞섬'],behind:['negative','상대가 앞섬'],even:['investment','비슷함'],split:['investment','서로 다른 선택'],none:['investment none','비교 없음']}[c.verdict]||['investment',''];
+    const tone={ahead:['positive',t('tone.ahead')],behind:['negative',t('tone.behind')],even:['investment',t('tone.even')],split:['investment',t('tone.split')],none:['investment none',t('tone.none')]}[c.verdict]||['investment',''];
     // One row per comparison: what it is, my number and theirs side by side, the verdict as a chip; under it one
     // sentence saying what the difference means. The numbers behind it and the tip are folded away.
     const lead=c.verdict==='ahead'?0:c.verdict==='behind'?1:-1;
     const value=(text,who,i)=>`<span class="cmp-value${lead===i?' lead':''}"><small>${who}</small>${esc(text)}</span>`;
-    const values=c.mine!=null&&c.theirs!=null?`<div class="cmp-values">${value(c.mine,'나',0)}${value(c.theirs,'상대',1)}</div>`:'<div class="cmp-values"></div>';
+    const values=c.mine!=null&&c.theirs!=null?`<div class="cmp-values">${value(c.mine,t('common.me'),0)}${value(c.theirs,t('common.opp'),1)}</div>`:'<div class="cmp-values"></div>';
     const more=c.evidence||c.rows?.length||c.action;
     // APP-29: cards saved before 12-05 call the ranged attack line 궁사 공격; the line names are the same everywhere
     const rowText=r=>c.key==='upgrades'?String(r).replace(/궁사 공격/g,'원거리 공격'):r;
-    return `<article class="comparison-card cmp-row ${tone[0]}" data-comparison="${esc(c.key)}"><div class="cmp-head"><h4>${esc(c.title)}</h4>${values}<span class="cmp-chip" title="${tone[1]}">${esc(c.headline)}</span></div>${c.insight?`<p class="cmp-insight">${esc(c.insight)}</p>`:''}${more?`<details><summary>근거와 복기 팁</summary>${c.evidence?`<p>${esc(c.evidence)}</p>`:''}${c.rows?.length?`<ul class="comparison-rows">${c.rows.map(r=>`<li${c.key==='upgrades'&&(r==='전투'||r==='경제')?' class="cmp-subhead"':''}>${esc(rowText(r))}</li>`).join('')}</ul>`:''}${c.action?`<p class="cmp-tip">${esc(c.action)}</p>`:''}</details>`:''}</article>`;
+    return `<article class="comparison-card cmp-row ${tone[0]}" data-comparison="${esc(c.key)}"><div class="cmp-head"><h4>${esc(c.title)}</h4>${values}<span class="cmp-chip" title="${tone[1]}">${esc(c.headline)}</span></div>${c.insight?`<p class="cmp-insight">${esc(c.insight)}</p>`:''}${more?`<details><summary>${t('review.evidenceTip')}</summary>${c.evidence?`<p>${esc(c.evidence)}</p>`:''}${c.rows?.length?`<ul class="comparison-rows">${c.rows.map(r=>`<li${c.key==='upgrades'&&(r==='전투'||r==='경제')?' class="cmp-subhead"':''}>${esc(rowText(r))}</li>`).join('')}</ul>`:''}${c.action?`<p class="cmp-tip">${esc(c.action)}</p>`:''}</details>`:''}</article>`;
   }
   function comparisonCards(items) {
-    return items.length?items.map(comparisonCard).join(''):'<p class="compact-note">이 시대에 해당하는 비교 카드가 없어요. 전체를 누르면 모두 보여요.</p>';
+    return items.length?items.map(comparisonCard).join(''):`<p class="compact-note">${t('review.noCards')}</p>`;
   }
-  function findingSide(title,items,empty='이 시대에 비교할 기록이 충분하지 않아요.') {
+  function findingSide(title,items,empty=t('review.notEnough')) {
     const render=f=>findingCard(f,title==='상대');
-    return `<section class="signal-group"><h3>${esc(title)}<span>${items.length}</span></h3>${items.length?items.slice(0,2).map(render).join(''):`<p class="compact-note">${esc(empty)}</p>`}${items.length>2?`<details class="more-signals"><summary>${items.length-2}개 더 보기</summary>${items.slice(2).map(render).join('')}</details>`:''}</section>`;
+    return `<section class="signal-group"><h3>${esc(title==='나'?t('common.me'):title==='상대'?t('common.opp'):title)}<span>${items.length}</span></h3>${items.length?items.slice(0,2).map(render).join(''):`<p class="compact-note">${esc(empty)}</p>`}${items.length>2?`<details class="more-signals"><summary>${t('review.moreN',{n:items.length-2})}</summary>${items.slice(2).map(render).join('')}</details>`:''}</section>`;
   }
   function renderOpenings(match,none) {
     const a=match.analysis||{};
-    return `<section class="opening-pair" data-section="openings" aria-label="첫 유닛과 오프닝">${[['나',a.metrics,a.review?.own],['상대',a.opponents?.[0]?.metrics,a.review?.opponent]].map(([title,metrics,summary])=>{
+    return `<section class="opening-pair" data-section="openings" aria-label="${t('opening.label')}">${[[t('common.me'),a.metrics,a.review?.own],[t('common.opp'),a.opponents?.[0]?.metrics,a.review?.opponent]].map(([title,metrics,summary])=>{
       const opening=metrics?window.SSAPOOpening?.classify(metrics,a.duration_game_seconds):null;
       const first=summary?.first_military_unit,at=summary?.first_military_seconds;
-      const firstWhy=none?'—':!a.review?'예전 분석이라 없음':'군사 생산 명령 없음';
-      return `<div class="opening-player"><h3>${title}</h3><p><span>첫 유닛</span>${first?`<b>${esc(label(first))}</b><time>${fmtTime(at)}</time>`:`<b class="opening-none">${esc(firstWhy)}</b>`}</p><p><span>오프닝</span>${opening?.opening_label?`<strong>${esc(opening.opening_label)}</strong>`:`<b class="opening-none">${none?'—':'정하지 못했어요'}</b>`}</p></div>`;
+      const firstWhy=none?'—':!a.review?t('opening.oldNone'):t('opening.noMilitary');
+      return `<div class="opening-player"><h3>${title}</h3><p><span>${t('opening.firstUnit')}</span>${first?`<b>${esc(label(first))}</b><time>${fmtTime(at)}</time>`:`<b class="opening-none">${esc(firstWhy)}</b>`}</p><p><span>${t('opening.opening')}</span>${opening?.opening_label?`<strong>${esc(openingName(opening))}</strong>`:`<b class="opening-none">${none?'—':t('opening.undecided')}</b>`}</p></div>`;
     }).join('')}</section>`;
+  }
+  // opening.js keeps Korean labels (parity with scripts/opening.py); English builds the name from the opening key
+  function openingName(o){
+    if(!english()||!o.opening)return o.opening_label;
+    const parts=o.opening.split('_then_');
+    if(parts.length===1&&['spears','skirmishers'].includes(parts[0])&&/중심$/.test(o.opening_label||''))return t('opening.focus',{name:t('opening.'+parts[0])});
+    return parts.map(k=>I18N.dict['opening.'+k]?t('opening.'+k):k).join(' → ');
   }
   // an analysis before the review cards (or none): the old signals go into my column so the layout stays
   function legacyReview(match){
-    const stageOf=title=>['암흑','봉건','성주','왕정'].find(age=>title.startsWith(age))||'전체';
-    const own=match.analysis?reviewSignals(match).map(s=>({kind:s.positive?'advantage':'review',stage:stageOf(s.title),title:s.title,evidence:s.evidence,action:s.meaning})):[];
+    const own=match.analysis?reviewSignals(match).map(s=>({kind:s.positive?'advantage':'review',stage:s.stage,title:s.title,evidence:s.evidence,action:s.meaning})):[];
     return {own_findings:own,opponent_findings:[],legacy:true};
   }
   function renderEvidenceReview(match,none) {
     const a=match.analysis,review=a?.review||legacyReview(match);
     const stages=['전체','암흑','봉건','성주','왕정'];
     const feudal=['봉건'].every(age=>[a?.metrics,a?.opponents?.[0]?.metrics].every(p=>Number.isFinite(p?.age_checkpoints?.[age]?.reached_seconds)));
-    const practiceWhy=none||(!a.review?`예전 분석(개정 ${revOf(a)||'?'})이라 근거 카드·연습 목표가 없어요. 다시 분석되면 나와요.`:feudal?'봉건 도달이 상대보다 20초 넘게 늦지 않아 이번엔 연습 목표가 없어요.':'봉건 도달 기록이 양쪽에 다 있어야 연습 목표를 정해요.');
-    const practice=review.practice?`<details class="practice-card" data-section="practice"><summary><strong>${esc(review.practice.title)}</strong><span>이번 ${fmtTime(review.practice.current_seconds)} → 목표 ${fmtTime(review.practice.target_seconds)}</span></summary><p>${esc(review.practice.evidence)}</p><p>${esc(review.practice.action)}</p></details>`
-      :`<section class="practice-none" data-section="practice"><strong>연습 목표</strong><span>${esc(practiceWhy)}</span></section>`;
-    const emptyOwn=none||'이 시대에 비교할 기록이 충분하지 않아요.',emptyTheirs=none||(review.legacy?'예전 분석이라 상대 쪽 근거 카드가 없어요.':'이 시대에 비교할 기록이 충분하지 않아요.');
-    return `${practice}${renderOpenings(match,none)}<div class="findings" data-section="findings"><div class="panel-toolbar"><div class="segments stage-segments" role="group" aria-label="복기할 시대">${stages.map((s,i)=>`<button data-review-stage="${s}" aria-pressed="${i===0}">${s}</button>`).join('')}</div><button class="subtle" data-open-panel="numbers">수치 비교 →</button></div>${review.comparisons?`<div id="comparison-findings" class="comparison-cards">${comparisonCards(review.comparisons)}</div>`:`<div class="signal-columns"><div id="own-findings">${findingSide('나',review.own_findings,emptyOwn)}</div><div id="opponent-findings">${findingSide('상대',review.opponent_findings,emptyTheirs)}</div></div>`}</div>`;
+    const practiceWhy=none||(!a.review?t('review.practiceOld',{rev:revOf(a)||'?'}):t(feudal?'review.practiceNone':'review.practiceNeeds'));
+    const practice=review.practice?`<details class="practice-card" data-section="practice"><summary><strong>${esc(review.practice.title)}</strong><span>${t('review.practiceRange',{a:fmtTime(review.practice.current_seconds),b:fmtTime(review.practice.target_seconds)})}</span></summary><p>${esc(review.practice.evidence)}</p><p>${esc(review.practice.action)}</p></details>`
+      :`<section class="practice-none" data-section="practice"><strong>${t('review.practice')}</strong><span>${esc(practiceWhy)}</span></section>`;
+    const emptyOwn=none||t('review.notEnough'),emptyTheirs=none||t(review.legacy?'review.oldTheirs':'review.notEnough');
+    return `${practice}${renderOpenings(match,none)}<div class="findings" data-section="findings"><div class="panel-toolbar"><div class="segments stage-segments" role="group" aria-label="${t('review.stageLabel')}">${stages.map((s,i)=>`<button data-review-stage="${s}" aria-pressed="${i===0}">${ageName(s)}</button>`).join('')}</div><button class="subtle" data-open-panel="numbers">${t('review.toNumbers')}</button></div>${review.comparisons?`<div id="comparison-findings" class="comparison-cards">${comparisonCards(review.comparisons)}</div>`:`<div class="signal-columns"><div id="own-findings">${findingSide('나',review.own_findings,emptyOwn)}</div><div id="opponent-findings">${findingSide('상대',review.opponent_findings,emptyTheirs)}</div></div>`}</div>`;
   }
   function renderFieldTimeline(field,duration) {
     const {end,lanes}=window.SSAPOFieldControl.timeline(field,duration);
     if(!end)return '';
-    const names={home:'내 진영',middle:'중앙',away:'상대 진영'};
-    return `<details class="field-windows flow-overview" data-section="field-activity" open><summary>진영별 활동 </summary><div class="field-time-chart"><div class="field-time-labels" aria-hidden="true">${lanes.map(l=>`<span>${names[l.zone]}</span>`).join('')}</div><div id="field-time-plot" class="field-time-plot" data-duration="${end}" style="--field-cursor:0%"><div class="field-time-lanes" aria-hidden="true">${lanes.map(l=>`<div class="field-lane-track" data-field-track="${l.zone}" title="지도 재생 시간을 이곳으로 이동">${l.marks.map(m=>`<span class="field-time-mark field-${l.zone}" style="left:${m.left}%;width:${m.width}%"></span>`).join('')}</div>`).join('')}</div><span class="field-time-cursor" aria-hidden="true"></span><div class="field-time-axis" aria-hidden="true">${[0,.25,.5,.75,1].map(t=>`<span style="left:${t*100}%">${fmtTime(end*t)}</span>`).join('')}</div></div></div><p id="field-time-hint" class="field-time-hint">색 막대를 누르거나 위의 시간 바를 움직이면 아래 지도의 시간이 바뀌어요.</p></details>`;
+    const names={home:t('flow.home'),middle:t('flow.middle'),away:t('flow.away')};
+    return `<details class="field-windows flow-overview" data-section="field-activity" open><summary>${t('flow.activity')} </summary><div class="field-time-chart"><div class="field-time-labels" aria-hidden="true">${lanes.map(l=>`<span>${names[l.zone]}</span>`).join('')}</div><div id="field-time-plot" class="field-time-plot" data-duration="${end}" style="--field-cursor:0%"><div class="field-time-lanes" aria-hidden="true">${lanes.map(l=>`<div class="field-lane-track" data-field-track="${l.zone}" title="${t('flow.trackTitle')}">${l.marks.map(m=>`<span class="field-time-mark field-${l.zone}" style="left:${m.left}%;width:${m.width}%"></span>`).join('')}</div>`).join('')}</div><span class="field-time-cursor" aria-hidden="true"></span><div class="field-time-axis" aria-hidden="true">${[0,.25,.5,.75,1].map(t=>`<span style="left:${t*100}%">${fmtTime(end*t)}</span>`).join('')}</div></div></div><p id="field-time-hint" class="field-time-hint">${t('flow.trackHint')}</p></details>`;
   }
   function renderFieldControl(field) {
     if(!field)return '';
-    const zones=[['home','내 진영'],['middle','중앙'],['away','상대 진영']];
+    const zones=[['home',t('flow.home')],['middle',t('flow.middle')],['away',t('flow.away')]];
     const names=Object.fromEntries(zones);
     const largest=zones.filter(([id])=>field.seconds[id]===Math.max(...Object.values(field.seconds))).map(([id])=>id);
-    const lead=!field.total?'양쪽 지시가 가까이 겹친 구간을 찾지 못했어요.':!field.enough?'겹친 구간이 짧아서 비율은 아직 표시하지 않아요.':largest.length===1?`${names[largest[0]]}에서 양쪽 지시가 가장 자주 맞물렸어요.`:'여러 지역에서 비슷한 비중으로 맞물렸어요.';
-    return `<section class="field-control" aria-labelledby="field-title"><div class="field-heading"><h3 id="field-title">전장 위치</h3></div><p class="field-lead">${lead}</p>${field.total?`<p class="field-caption">가까이 겹친 지시 구간 ${fmtTime(Math.round(field.total))} · ${field.bins}개 시간 구간${field.enough?' 안의 비율':''}</p>${field.enough?`<div class="field-bar" role="img" aria-label="${zones.map(([id,name])=>name+' '+field.percentages[id]+'%').join(', ')}">${zones.map(([id])=>`<span class="field-${id}" style="flex:${field.percentages[id]}"></span>`).join('')}</div>`:''}<div class="field-stats">${zones.map(([id,name])=>`<div><span>${name}</span>${field.enough?`<strong>${field.percentages[id]}<small>%</small></strong>`:''}<time>${fmtTime(Math.round(field.seconds[id]))}</time></div>`).join('')}</div>`:''}</section>`;
+    const lead=!field.total?t('flow.noOverlap'):!field.enough?t('field.short'):largest.length===1?t('field.most',{zone:names[largest[0]]}):t('field.several');
+    return `<section class="field-control" aria-labelledby="field-title"><div class="field-heading"><h3 id="field-title">${t('field.title')}</h3></div><p class="field-lead">${lead}</p>${field.total?`<p class="field-caption">${t('field.caption',{t:fmtTime(Math.round(field.total)),n:field.bins})}${field.enough?t('field.share'):''}</p>${field.enough?`<div class="field-bar" role="img" aria-label="${zones.map(([id,name])=>name+' '+field.percentages[id]+'%').join(', ')}">${zones.map(([id])=>`<span class="field-${id}" style="flex:${field.percentages[id]}"></span>`).join('')}</div>`:''}<div class="field-stats">${zones.map(([id,name])=>`<div><span>${name}</span>${field.enough?`<strong>${field.percentages[id]}<small>%</small></strong>`:''}<time>${fmtTime(Math.round(field.seconds[id]))}</time></div>`).join('')}</div>`:''}</section>`;
   }
   function renderNumbersPanel(review,mine,theirs,other,reason) {
     // APP-20: the same six segments in every match; without the review numbers each says why
-    const panels=[['core','시대·조작'],['requests','합계'],['checkpoints','5분별'],['phases','시대별'],['market','시장'],['benchmark','내 기록']];
-    const segments=`<div class="segments numbers-segments" role="group" aria-label="수치 비교 종류">${panels.map(([id,name],i)=>`<button data-numbers="${id}" aria-pressed="${i===0}">${name}</button>`).join('')}</div>`;
+    const panels=['core','requests','checkpoints','phases','market','benchmark'].map(id=>[id,t('num.'+id)]);
+    const segments=`<div class="segments numbers-segments" role="group" aria-label="${t('num.label')}">${panels.map(([id,name],i)=>`<button data-numbers="${id}" aria-pressed="${i===0}">${name}</button>`).join('')}</div>`;
     if(!review)return `<div data-section="numbers">${segments}${panels.map(([id],i)=>`<section data-number-panel="${id}"${i?' hidden':''}>${why(reason)}</section>`).join('')}</div>`;
     const a=review.own,b=review.opponent;
     const at15=s=>s.checkpoints.find(p=>p.seconds===900)?.villager_requests;
     const longest=s=>s.villager_command_gaps.length?Math.max(...s.villager_command_gaps.map(g=>g.seconds)):null;
     const core=[
       ['eAPM',number(mine.eapm),number(theirs.eapm)],
-      (()=>{const [o,p,n]=typeof eapmMedians==='function'?eapmMedians():[null,null,0];return n>=3?[`eAPM 중앙값 · 분석 ${n}경기`,number(Math.round(o)),`상대들 ${number(Math.round(p))}`]:[`eAPM 중앙값 · 분석 ${n}경기`,'3경기부터','—'];})(),
-      ...ageList.map(age=>[`${age} 도달`,fmtTime(checkpoint(mine,age).reached_seconds),fmtTime(checkpoint(theirs,age).reached_seconds)]),
+      (()=>{const [o,p,n]=typeof eapmMedians==='function'?eapmMedians():[null,null,0];return n>=3?[t('num.eapmMedian',{n}),number(Math.round(o)),t('num.opponents',{x:number(Math.round(p))})]:[t('num.eapmMedian',{n}),t('num.from3'),'—'];})(),
+      ...ageList.map(age=>[t('age.reached',{age:ageName(age)}),fmtTime(checkpoint(mine,age).reached_seconds),fmtTime(checkpoint(theirs,age).reached_seconds)]),
     ];
     const requests=[
-      ['첫 병력 생산 요청',fmtTime(a.first_military_seconds),fmtTime(b.first_military_seconds)],
-      ['봉건 후 첫 병력 요청까지',Number.isFinite(a.after_feudal_first_military_seconds)?`${Math.round(a.after_feudal_first_military_seconds)}초`:'—',Number.isFinite(b.after_feudal_first_military_seconds)?`${Math.round(b.after_feudal_first_military_seconds)}초`:'—'],
-      ['15분까지 주민 생산 요청',number(at15(a)),number(at15(b))],
-      ['주민 생산 요청 · 전체',number(a.villager_requests),number(b.villager_requests)],
-      ['병력 생산 요청 · 전체',number(a.military_requests),number(b.military_requests)],
-      ['생산을 요청한 병종',number(a.military_types),number(b.military_types)],
-      ['연구 요청 종류 · 시대업 포함',number(a.research_kinds),number(b.research_kinds)],
-      ['추가 TC 건설 요청',`${number(a.additional_tc_build_commands)}회`,`${number(b.additional_tc_build_commands)}회`],
-      ['주민 생산 요청의 최대 간격',fmtTime(longest(a)),fmtTime(longest(b))]
+      [t('num.firstArmy'),fmtTime(a.first_military_seconds),fmtTime(b.first_military_seconds)],
+      [t('num.feudalToArmy'),Number.isFinite(a.after_feudal_first_military_seconds)?t('common.sec',{n:Math.round(a.after_feudal_first_military_seconds)}):'—',Number.isFinite(b.after_feudal_first_military_seconds)?t('common.sec',{n:Math.round(b.after_feudal_first_military_seconds)}):'—'],
+      [t('num.vil15'),number(at15(a)),number(at15(b))],
+      [t('num.vilAll'),number(a.villager_requests),number(b.villager_requests)],
+      [t('num.armyAll'),number(a.military_requests),number(b.military_requests)],
+      [t('num.armyTypes'),number(a.military_types),number(b.military_types)],
+      [t('num.researchKinds'),number(a.research_kinds),number(b.research_kinds)],
+      [t('num.extraTc'),t('common.times',{n:number(a.additional_tc_build_commands)}),t('common.times',{n:number(b.additional_tc_build_commands)})],
+      [t('num.vilGap'),fmtTime(longest(a)),fmtTime(longest(b))]
     ];
     const points=[...new Set([...a.checkpoints,...b.checkpoints].map(p=>p.seconds))].sort((x,y)=>x-y);
-    const point=(s,t)=>{const p=s.checkpoints.find(p=>p.seconds===t);return p?`주민 요청 ${number(p.villager_requests)} · 군사 요청 ${number(p.military_requests)}`:'—';};
-    const phase=s=>`${fmtTime(s.start)}–${fmtTime(s.end)} · 주민 요청 ${number(s.villager_requests)} / 군사 요청 ${number(s.military_requests)} / 연구 요청 ${number(s.research_kinds)}종 / 건설 요청 ${number(s.building_commands)}회`;
+    const point=(s,at)=>{const p=s.checkpoints.find(p=>p.seconds===at);return p?t('num.point',{v:number(p.villager_requests),m:number(p.military_requests)}):'—';};
+    const phase=s=>t('num.phase',{s:fmtTime(s.start),e:fmtTime(s.end),v:number(s.villager_requests),m:number(s.military_requests),r:number(s.research_kinds),b:number(s.building_commands)});
     const phases=[...new Set([...a.phases,...b.phases].map(p=>p.stage))];
-    let html=`<div data-section="numbers">${segments}<section data-number-panel="core">${compareTable(core,other)}</section><section data-number-panel="requests" hidden>${compareTable(requests,other)}</section><section data-number-panel="checkpoints" hidden>${points.length?'':why('5분 단위 기록이 없어요.')}${compareTable(points.map(t=>[`${Math.round(t/60)}분 누적`,point(a,t),point(b,t)]),other)}</section><section data-number-panel="phases" hidden>${phases.length?'':why('시대별 구간 기록이 없어요.')}${compareTable(phases.map(stage=>{const l=a.phases.find(p=>p.stage===stage),r=b.phases.find(p=>p.stage===stage);return [stage,l?phase(l):'—',r?phase(r):'—'];}),other)}</section>`;
-    if(!mine.market&&!theirs.market)html+=`<section data-number-panel="market" hidden>${why('이 분석에는 시장 기록이 없어요. 다시 분석되면 나와요.')}</section>`;
+    let html=`<div data-section="numbers">${segments}<section data-number-panel="core">${compareTable(core,other)}</section><section data-number-panel="requests" hidden>${compareTable(requests,other)}</section><section data-number-panel="checkpoints" hidden>${points.length?'':why(t('num.noPoints'))}${compareTable(points.map(s=>[t('num.minTotal',{n:Math.round(s/60)}),point(a,s),point(b,s)]),other)}</section><section data-number-panel="phases" hidden>${phases.length?'':why(t('num.noPhases'))}${compareTable(phases.map(stage=>{const l=a.phases.find(p=>p.stage===stage),r=b.phases.find(p=>p.stage===stage);return [ageName(stage),l?phase(l):'—',r?phase(r):'—'];}),other)}</section>`;
+    if(!mine.market&&!theirs.market)html+=`<section data-number-panel="market" hidden>${why(t('num.noMarket'))}</section>`;
     else{
       const total=(m,kind,resource)=>m.market?number(m.market.events.filter(e=>e.kind===kind&&e.label===resource).reduce((n,e)=>n+e.amount,0)):'—';
-      const rows=['식량','목재','돌'].flatMap(resource=>['BUY','SELL'].map(kind=>[`${resource} ${kind==='BUY'?'구매':'판매'} 요청`,total(mine,kind,resource),total(theirs,kind,resource)]));
-      const before=(m,age)=>{const p=checkpoint(m,age);if(!m.market||!Number.isFinite(p.command_seconds))return '—';const ev=p.market_previous_120s||[];return `${fmtTime(Math.max(0,p.command_seconds-120))}–${fmtTime(p.command_seconds)}\n`+(ev.length?ev.map(e=>`${fmtTime(e.seconds)} ${esc(e.label)} ${number(e.amount)} ${e.kind==='BUY'?'구매':'판매'}`).join('\n'):'거래 요청 없음');};
-      html+=`<section data-number-panel="market" hidden>${compareTable(rows,other)}<h3>시대업 누르기 전 2분</h3>${compareTable(ageList.filter(age=>Number.isFinite(checkpoint(mine,age).command_seconds)||Number.isFinite(checkpoint(theirs,age).command_seconds)).map(age=>[age,before(mine,age),before(theirs,age)]),other)}</section>`;
+      const rows=['식량','목재','돌'].flatMap(resource=>['BUY','SELL'].map(kind=>[t('num.marketReq',{res:ageName(resource),act:t(kind==='BUY'?'num.buy':'num.sell')}),total(mine,kind,resource),total(theirs,kind,resource)]));
+      const before=(m,age)=>{const p=checkpoint(m,age);if(!m.market||!Number.isFinite(p.command_seconds))return '—';const ev=p.market_previous_120s||[];return `${fmtTime(Math.max(0,p.command_seconds-120))}–${fmtTime(p.command_seconds)}\n`+(ev.length?ev.map(e=>`${fmtTime(e.seconds)} ${esc(ageName(e.label))} ${number(e.amount)} ${t(e.kind==='BUY'?'num.buy':'num.sell')}`).join('\n'):t('num.noTrade'));};
+      html+=`<section data-number-panel="market" hidden>${compareTable(rows,other)}<h3>${t('num.before2')}</h3>${compareTable(ageList.filter(age=>Number.isFinite(checkpoint(mine,age).command_seconds)||Number.isFinite(checkpoint(theirs,age).command_seconds)).map(age=>[ageName(age),before(mine,age),before(theirs,age)]),other)}</section>`;
     }
-    if(!review.personal_benchmarks.length)html+=`<section data-number-panel="benchmark" hidden>${why('같은 맵·내 문명·첫 병종으로 한 이전 경기가 항목마다 3경기 이상 있어야 비교해요.')}</section>`;
+    if(!review.personal_benchmarks.length)html+=`<section data-number-panel="benchmark" hidden>${why(t('num.noBenchmark'))}</section>`;
     else{
-      html+=`<section data-number-panel="benchmark" hidden><p class="compact-note">같은 맵·문명·첫 병종으로 했던 내 경기와 비교해요. 최근 10경기 안에서 비교 가능한 기록만 모았어요.</p><table class="timeline comparison"><thead><tr><th>항목</th><th>이번 경기</th><th>내 과거 중앙값</th></tr></thead><tbody>${review.personal_benchmarks.map(p=>`<tr><th scope="row">${esc(p.label)}</th><td>${fmtTime(p.current_seconds)}<small class="cell-meta">${Math.round(Math.abs(p.delta_seconds))}초 ${p.delta_seconds<0?'빠름':p.delta_seconds>0?'늦음':'차이'}</small></td><td>${fmtTime(p.median_seconds)}<small class="cell-meta">${p.samples}경기</small></td></tr>`).join('')}</tbody></table></section>`;
+      html+=`<section data-number-panel="benchmark" hidden><p class="compact-note">${t('num.benchmarkNote')}</p><table class="timeline comparison"><thead><tr><th>${t('common.item')}</th><th>${t('num.thisMatch')}</th><th>${t('num.pastMedian')}</th></tr></thead><tbody>${review.personal_benchmarks.map(p=>`<tr><th scope="row">${esc(p.label)}</th><td>${fmtTime(p.current_seconds)}<small class="cell-meta">${t(p.delta_seconds<0?'diff.secEarlier':p.delta_seconds>0?'diff.secLater':'diff.sec0b',{n:Math.round(Math.abs(p.delta_seconds))})}</small></td><td>${fmtTime(p.median_seconds)}<small class="cell-meta">${t('common.games',{n:p.samples})}</small></td></tr>`).join('')}</tbody></table></section>`;
     }
     return html+'</div>';
   }
@@ -650,32 +660,33 @@
   function ageGaps(mine,theirs,none){
     return `<div class="highlights" data-section="age-gaps">${ageList.map(age=>{
       const d=ageDifference(mine,theirs,age),a=Number.isFinite(d.a),b=Number.isFinite(d.b);
-      const text=none?'기록 없음':a&&b?d.text:!a&&!b?'둘 다 안 감':!a?'나는 안 감':'상대는 안 감';
-      return `<button class="highlight ${!a||!b||d.delta===0?'':d.delta<0?'ahead':'behind'}" data-open-panel="ages" data-open-age="${age}"><span>${age} ${d.reached?'도달':'클릭'}</span><strong>${esc(text)}</strong><small>나 ${fmtTime(d.a)} · 상대 ${fmtTime(d.b)}</small></button>`;
+      const text=none?t('gaps.noRecord'):a&&b?d.text:t(!a&&!b?'gaps.neither':!a?'gaps.notMine':'gaps.notTheirs');
+      return `<button class="highlight ${!a||!b||d.delta===0?'':d.delta<0?'ahead':'behind'}" data-open-panel="ages" data-open-age="${age}"><span>${t(d.reached?'age.reached':'age.clicked',{age:ageName(age)})}</span><strong>${esc(text)}</strong><small>${t('common.meOpp',{a:fmtTime(d.a),b:fmtTime(d.b)})}</small></button>`;
     }).join('')}</div>`;
   }
   // the whole analysis window body: header, five tabs and every section — the same list for every match (APP-20)
   function workspaceHtml(m) {
     const a=m.analysis,other=a?.opponents?.length===1?a.opponents[0]:null,mine=a?.metrics||{},theirs=other?.metrics||{};
     const none=a?'':noAnalysis(m);
-    const result=m.result==='win'?'승리':m.result==='loss'?'패배':'결과 미확인';
-    const opponent=other?.name||(m.players||[]).filter(p=>!p.is_self).map(p=>p.name).join(', ')||'상대 정보 없음';
+    const result=t(m.result==='win'?'result.win':m.result==='loss'?'result.loss':'result.unknown');
+    const opponent=other?.name||(m.players||[]).filter(p=>!p.is_self).map(p=>p.name).join(', ')||t('list.noOpponent');
     const header=`<header class="review-header"><div class="review-heading-row"><span class="outcome ${m.result==='loss'?'loss':''}">${result}</span><h2 id="review-title">${esc(m.map)}</h2></div>${matchCivs(m)}<p class="review-opponent">vs ${esc(opponent)}${rankedText(m,true)?` <span class="ranked-elo">${rankedText(m,true)}</span>`:''}</p><div class="review-meta"><span>${esc(date(m.started_at))} · ${fmtTime(a?.duration_game_seconds)}</span><span class="review-rating">${number(m.rating_before)} → ${number(m.rating_after)}</span></div></header>`;
-    const links=`<footer class="review-footer"><a href="https://aoe.ms/replay/?gameId=${Number(m.id)}&amp;profileId=${Number(report.profile?.id||selectedProfile)}" target="_blank" rel="noopener noreferrer">리플 다운로드 ↗</a><a href="replay/?gameId=${Number(m.id)}&amp;profileId=${Number(report.profile?.id||selectedProfile)}" target="_blank" rel="noopener">엔진 재생 (PC)</a><a href="https://www.aoe2insights.com/match/${Number(m.id)}/" target="_blank" rel="noopener noreferrer">AoE2 Insights ↗</a><a href="https://aoe2.gg/matches/${Number(m.id)}?tab=insights" target="_blank" rel="noopener noreferrer">AoE2.GG ↗</a></footer>`;
+    const links=`<footer class="review-footer"><a href="https://aoe.ms/replay/?gameId=${Number(m.id)}&amp;profileId=${Number(report.profile?.id||selectedProfile)}" target="_blank" rel="noopener noreferrer">${t('link.replay')}</a><a href="replay/?gameId=${Number(m.id)}&amp;profileId=${Number(report.profile?.id||selectedProfile)}" target="_blank" rel="noopener">${t('link.engine')}</a><a href="https://www.aoe2insights.com/match/${Number(m.id)}/" target="_blank" rel="noopener noreferrer">AoE2 Insights ↗</a><a href="https://aoe2.gg/matches/${Number(m.id)}?tab=insights" target="_blank" rel="noopener noreferrer">AoE2.GG ↗</a></footer>`;
     const ranked=a?window.SSAPORankedBenchmarks?.compare(m,selectedProfile,rankedData,window.SSAPOStateCurve):null;
     const R=window.SSAPORankedBenchmarks,H=window.SSAPOHousing;
-    const housingWhy=none||(revOf(a)<11?`예전 분석(개정 ${revOf(a)||'?'})이라 추정하지 않았어요.`:'이 경기는 추정하지 못했어요(재개한 경기 등).');
+    const housingWhy=none||(revOf(a)<11?t('why.oldNoEstimate',{rev:revOf(a)||'?'}):t('why.noEstimate'));
     const curve=a&&window.SSAPOStateCurve?.valid(a.state_curve)?window.SSAPOStateCurve.render(a.state_curve,mine,theirs):'';
     const income=a&&window.SSAPOEngineIncome?.valid(a.engine_income)?window.SSAPOEngineIncome.render(a.engine_income,[a.metrics?.full_timeline,a.opponents?.[0]?.metrics?.full_timeline]):'';
     const matchup=window.SSAPOCivMatchup?.mount(a?.civilization||m.civilization,other?.civilization||(m.players||[]).find(p=>!p.is_self)?.civilization,a?{duration:a.duration_game_seconds,mine:a.metrics,theirs:other?.metrics,result:m.result}:null)||'';
-    const tabs=[['summary','복기'],['numbers','수치'],['ages','시대업'],['production','생산·연구'],['timeline','경기 흐름']];
-    return header+`<nav class="review-tabs" role="tablist" aria-label="경기 분석 항목">${tabs.map(([id,title],i)=>`<button role="tab" id="tab-${id}" aria-controls="panel-${id}" aria-selected="${i===0}" tabindex="${i===0?0:-1}" data-panel="${id}">${title}</button>`).join('')}</nav><div class="review-body">`
+    const tabs=['summary','numbers','ages','production','timeline'].map(id=>[id,t('tab.'+id)]);
+    return header+`<nav class="review-tabs" role="tablist" aria-label="${t('tab.label')}">${tabs.map(([id,title],i)=>`<button role="tab" id="tab-${id}" aria-controls="panel-${id}" aria-selected="${i===0}" tabindex="${i===0?0:-1}" data-panel="${id}">${title}</button>`).join('')}</nav><div class="review-body">`
       +`<section id="panel-summary" role="tabpanel" aria-labelledby="tab-summary" tabindex="0">${verdictCard(m)}${H?.section(a?.housing,housingWhy)||''}${ageGaps(mine,theirs,none)}${R?.render(ranked,true,none)||''}${renderReview(m,none)}${matchup}${renderBasics(mine,theirs,other)}</section>`
-      +`<section id="panel-numbers" role="tabpanel" aria-labelledby="tab-numbers" tabindex="0" hidden>${R?.render(ranked,false,none)||''}${curve||emptySection('state-curve','state-curve','자원 흐름',none||curveWhy(a))}${income||window.SSAPOEngineIncome?.renderEmpty(none||incomeWhy(a))||''}${renderNumbersPanel(a?.review,mine,theirs,other,none||`예전 분석(개정 ${revOf(a)||'?'})이라 수치 비교가 없어요. 다시 분석되면 나와요.`)}</section>`
+      +`<section id="panel-numbers" role="tabpanel" aria-labelledby="tab-numbers" tabindex="0" hidden>${R?.render(ranked,false,none)||''}${curve||emptySection('state-curve','state-curve',t('curve.title'),none||curveWhy(a))}${income||window.SSAPOEngineIncome?.renderEmpty(none||incomeWhy(a))||''}${renderNumbersPanel(a?.review,mine,theirs,other,none||t('why.oldNumbers',{rev:revOf(a)||'?'}))}</section>`
       +`<section id="panel-ages" role="tabpanel" aria-labelledby="tab-ages" tabindex="0" hidden>${renderAgePanel(mine,theirs,other,ranked,a?.housing,none,a)}</section>`
       +`<section id="panel-production" role="tabpanel" aria-labelledby="tab-production" tabindex="0" hidden>${renderProductionPanel()}</section>`
       +`<section id="panel-timeline" role="tabpanel" aria-labelledby="tab-timeline" tabindex="0" hidden>${renderTimelinePanel(a||{},none)}</section></div>`+links;
   }
+  let openMatchId=null;
   function openMatch(id) {
     const m=(report.matches||[]).find(m=>m.id===id);if(!m)return;
     const a=m.analysis,other=a?.opponents?.length===1?a.opponents[0]:null,mine=a?.metrics||{},theirs=other?.metrics||{};
@@ -684,7 +695,8 @@
     newer.disabled=index<=0;older.disabled=index<0||index>=context.length-1;
     newer.onclick=()=>{if(index>0)openMatch(context[index-1].id);};
     older.onclick=()=>{if(index>=0&&index<context.length-1)openMatch(context[index+1].id);};
-    $('#match-subtitle').textContent=`경기 ${index>=0?index+1:''} / ${context.length} · #${m.id}`;
+    $('#match-subtitle').textContent=t('match.position',{i:index>=0?index+1:'',n:context.length,id:m.id});
+    openMatchId=id;
     const workspace=workspaceHtml(m);
     $('#match-detail').innerHTML=`<div class="review-workspace">${workspace}</div>`;
     bindWorkspace($('#match-detail .review-workspace'),mine,theirs,other,a?.review||legacyReview(m),a?.map_view,m);
@@ -722,7 +734,7 @@
       // Keep what was shown or saved: a failed fetch (e.g. during a Pages deploy) must not empty the list.
       const kept=Stored.merge(id,report,liveReports.get(id),await reportStore.get(id));
       if(id!==selectedProfile)return false;
-      report={...(kept||report),sync_error:'결과 파일을 읽지 못했어요. 잠시 후 다시 확인해 주세요.'};render();console.warn('Report loading failed:',error.message);return false;
+      report={...(kept||report),sync_error:t('load.failed')};render();console.warn('Report loading failed:',error.message);return false;
     } finally {if(id===selectedProfile)$('#refresh').disabled=false;}
   }
   async function selectProfile(id,name,writeUrl=true){
@@ -732,7 +744,7 @@
     selectedProfile=id;selectedName=name||knownName(id);
     report={profile:{id,name:selectedName},matches:[]};filter='all';visible=12;syncFilter();
     if(writeUrl){const u=new URL(location.href);if(id===26260702)u.searchParams.delete('profile');else u.searchParams.set('profile',String(id));history.pushState({},'',u);}
-    $('#profile-view-note').textContent=id===26260702?'':'비교표의 ‘나’는 선택한 유저예요.';
+    $('#profile-view-note').textContent=id===26260702?'':t('profile.selectedNote');
     render();await load();
   }
   const shortcuts=document.querySelector('.profile-shortcuts');
@@ -746,25 +758,25 @@
     const rows=(d&&Array.isArray(d.profiles)?d.profiles:[]).map(f=>({id:Number(f.id),name:String(f.name||'').slice(0,24),nickname:String(f.nickname||'')})).filter(f=>Number.isInteger(f.id)&&f.id>0&&f.id!==26260702&&f.name);
     if(!rows.length)return;
     featured=rows;renderShortcuts();
-    if(selectedName===`프로필 ${selectedProfile}`&&knownName(selectedProfile)!==selectedName){selectedName=knownName(selectedProfile);render();}
+    if(selectedName===t('profile.fallback',{id:selectedProfile})&&knownName(selectedProfile)!==selectedName){selectedName=knownName(selectedProfile);render();}
   }).catch(()=>{});
   window.addEventListener('popstate',()=>selectProfile(window.SSAPOPlayers.profileId(new URL(location.href).searchParams.get('profile'))||26260702,null,false));
   $('#player-search-form').addEventListener('submit',async e=>{
     e.preventDefault();const seq=++searchSequence,q=$('#player-query').value.trim();if(!q)return;
-    $('#player-search-submit').disabled=true;$('#player-search-status').textContent='유저를 찾고 있어요…';
+    $('#player-search-submit').disabled=true;$('#player-search-status').textContent=t('search.searching');
     try{
       if(!catalog){const r=await fetch('data/players.json');if(!r.ok)throw Error('Index unavailable');const data=await r.json();if(!Array.isArray(data.players))throw Error('Invalid index');catalog=data;}
       if(seq!==searchSequence)return;
       const found=window.SSAPOPlayers.search(catalog.players,q),numeric=window.SSAPOPlayers.profileId(q);
-      if(numeric&&!found.length)found.push({id:numeric,name:`프로필 ${numeric}`});
-      $('#player-results').innerHTML=found.map(p=>`<button class="player-result" data-result-id="${p.id}"><strong>${esc(p.name)}</strong><span>ID ${p.id}${Number.isFinite(p.rating)?' · '+number(p.rating)+'점':''}${Number.isFinite(p.rank)?' · '+number(p.rank)+'위':''}</span></button>`).join('');
+      if(numeric&&!found.length)found.push({id:numeric,name:t('profile.fallback',{id:numeric})});
+      $('#player-results').innerHTML=found.map(p=>`<button class="player-result" data-result-id="${p.id}"><strong>${esc(p.name)}</strong><span>ID ${p.id}${Number.isFinite(p.rating)?t('search.points',{n:number(p.rating)}):''}${Number.isFinite(p.rank)?t('search.rank',{n:number(p.rank)}):''}</span></button>`).join('');
       $('#player-results').querySelectorAll('[data-result-id]').forEach(b=>b.addEventListener('click',()=>{const p=found.find(p=>p.id===Number(b.dataset.resultId));selectProfile(p.id,p.name);}));
-      $('#player-search-status').textContent=found.length?`${found.length}명 표시 · RM 1v1 랭킹 명단 ${date(catalog.updated_at)} 갱신${catalog.complete?'':' · 일부 명단만 수집됨'}`:'일치하는 유저가 없어요. 비랭크·미등록 계정은 게임 서버 프로필 ID로 찾아주세요.';
+      $('#player-search-status').textContent=found.length?t('search.found',{n:found.length,date:date(catalog.updated_at)})+(catalog.complete?'':t('search.partial')):t('search.none');
     }catch(error){
       if(seq!==searchSequence)return;
       const id=window.SSAPOPlayers.profileId(q)||(featured.find(f=>[f.name,f.nickname].some(n=>n&&n.toLowerCase()===q.toLowerCase()))||{}).id||(['hera','헤라'].includes(q.toLowerCase())?199325:null);
-      if(id){await selectProfile(id,null);$('#player-search-status').textContent='이름 명단을 불러오지 못해 프로필 ID로 이동했어요.';}
-      else $('#player-search-status').textContent='검색 명단을 불러오지 못했어요. 위 바로가기나 숫자 프로필 ID를 이용해 주세요.';
+      if(id){await selectProfile(id,null);$('#player-search-status').textContent=t('search.byId');}
+      else $('#player-search-status').textContent=t('search.failed');
     }finally{if(seq===searchSequence)$('#player-search-submit').disabled=false;}
   });
   // APP-28: one box, the same parts in every state; the elapsed time ticks once a second while a collection runs
@@ -812,10 +824,10 @@
     collectBusy=true;render();
     hideCollection();collectionBegan=Date.now();collectionTick=setInterval(drawCollection,1000);showCollection('waking');
     try{
-      const response=await fetch('collection-service.json',{cache:'no-store'});if(!response.ok)throw Error('수집 서버 설정을 읽지 못했어요.');
+      const response=await fetch('collection-service.json',{cache:'no-store'});if(!response.ok)throw Error(t('collect.noConfig'));
       const config=await response.json();
       if(serial!==collectionRequestSerial||requestedProfile!==selectedProfile)return;
-      if(!config.endpoint)throw Error('수집 서버 연결을 준비하고 있어요. 연결이 끝나면 이 버튼으로 바로 수집할 수 있어요.');
+      if(!config.endpoint)throw Error(t('collect.noEndpoint'));
       await directCollection.start(config.endpoint,requestedProfile);
     }catch(error){if(serial===collectionRequestSerial)showCollection('failed',{message:error.message});}
     finally{if(serial===collectionRequestSerial){collectBusy=false;render();}}
@@ -832,14 +844,7 @@
     },
     visible:()=>!document.hidden,
     onState:(state,detail)=>{
-      const messages={
-        waiting:['GitHub에서 실행해 주세요','Run workflow를 열고 실행해 주세요. profile_id에 현재 프로필 ID를 입력하고 실행해 주세요. 돌아오면 새 결과를 확인해요.'],
-        retrying:['결과를 다시 확인하고 있어요','아직 상태를 불러오지 못했어요. 잠시 후 다시 확인해요.'],
-        updated:['새 기록을 불러왔어요','최근 수집 결과로 바뀌었어요. 새 경기가 없으면 목록은 그대로예요.'],
-        failed:['수집을 마치지 못했어요',detail||'기존 기록은 그대로 있어요. GitHub에서 실행 결과를 확인해 주세요.'],
-        timeout:['아직 새 결과가 없어요','자동 확인을 멈췄어요. GitHub에서 수집이 실행됐는지 확인해 주세요.']
-      };
-      const [title,hint]=messages[state];
+      const title=t('watch.'+state),hint=state==='failed'&&detail?detail:t('watch.'+state+'Hint');
       const box=$('#collection-feedback');box.hidden=false;box.dataset.state=state;
       if($('#collection-title').textContent!==title)$('#collection-title').textContent=title;
       if($('#collection-hint').textContent!==hint)$('#collection-hint').textContent=hint;
@@ -851,9 +856,32 @@
     // Esc first leaves the enlarged map, a second Esc closes the window.
     if(!e.currentTarget.classList.contains('map-full'))return;
     e.preventDefault();e.currentTarget.classList.remove('map-full');
-    const b=e.currentTarget.querySelector('[data-map-expand]');if(b){b.setAttribute('aria-pressed','false');b.textContent='크게 보기';}
+    const b=e.currentTarget.querySelector('[data-map-expand]');if(b){b.setAttribute('aria-pressed','false');b.textContent=t('flow.enlarge');}
   });
   $('#open-settings').addEventListener('click',openSettings);
+  // APP-34: the language dropdown in the settings dialog switches at once: static text, the list, an open
+  // settings dialog, the collection box and an open analysis window (same match, same tab) are drawn again
+  function showLanguage(){
+    I18N.apply(document);document.title=t('app.title');
+    $('#lang-select').value=I18N.lang();
+    if(siteVersion)$('#site-version').textContent=versionText(siteVersion);
+  }
+  function switchLanguage(next){
+    if(I18N.setLang(next)!==next)return;
+    try{const u=new URL(location.href);if(u.searchParams.has('lang')){u.searchParams.set('lang',next);history.replaceState(history.state,'',u);}}catch{}
+    showLanguage();render();
+    if($('#settings-dialog').open)openSettings();
+    if(collectionShown)drawCollection();
+    $('#profile-view-note').textContent=selectedProfile===26260702?'':t('profile.selectedNote');
+    const dialog=$('#match-dialog');
+    if(dialog.open&&openMatchId!==null){
+      const tab=dialog.querySelector('.review-tabs [aria-selected="true"]')?.dataset.panel;
+      openMatch(openMatchId);
+      if(tab)dialog.querySelector(`.review-tabs [data-panel="${tab}"]`)?.click();
+    }
+  }
+  I18N.setLang(I18N.lang(),false);showLanguage();
+  $('#lang-select').addEventListener('change',e=>switchLanguage(e.target.value));
   $('#refresh').addEventListener('click',()=>window.location.reload());
   document.querySelectorAll('[data-close]').forEach(b=>b.addEventListener('click',()=>document.getElementById(b.dataset.close).close()));
   document.querySelectorAll('dialog').forEach(d=>d.addEventListener('click',e=>{if(e.target===d){const r=d.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)d.close();}}));

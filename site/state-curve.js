@@ -2,6 +2,11 @@
 (function(global){
   'use strict';
   const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  // APP-34: the texts come from i18n.js (the page's language)
+  const I18N=()=>global.SSAPOI18n||(typeof module==='object'&&typeof require==='function'?require('./i18n.js'):null);
+  const T=(key,params)=>{const i=I18N();return i?i.t(key,params):key;};
+  const TERM=word=>{const i=I18N();return i?i.term(word):word;};
+  const LOC=()=>{const i=I18N();return i?i.locale():'ko-KR';};
   const clock=s=>`${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,'0')}`;
   const pointsOf=curve=>curve.points.map(p=>p.length===5?[p[0],p[1],p[3]]:p);
   const valid=curve=>!!(curve&&Array.isArray(curve.points)&&curve.points.length>=2&&curve.points.every((p,i)=>Array.isArray(p)&&(p.length===3||p.length===5)&&[p[0],p[1],p[p.length===5?3:2]].every(v=>Number.isFinite(v)&&v>=0)&&(i===0||p[0]>curve.points[i-1][0])));
@@ -36,8 +41,8 @@
   function ageTable(curve,mine,theirs){
     const own=ageStats(curve,mine,1),opp=ageStats(curve,theirs,2);
     const names=['암흑','봉건','성주','왕정']; // APP-20: every age row in every match ('—' when not reached)
-    const cell=p=>p?`평균 <strong>${p.mean.toLocaleString('ko-KR')}</strong><small class="cell-meta">${clock(p.start)}–${clock(p.end)} · 계산 구간 ${clock(p.covered)}</small>`:'—';
-    return `<details class="age-resource-details"><summary>시대별 보유 자원 · 나 / 상대</summary><div class="table-scroll"><table class="timeline comparison"><thead><tr><th scope="col">시대</th><th scope="col">나</th><th scope="col">상대</th></tr></thead><tbody>${names.map(age=>`<tr><th scope="row">${age}</th><td>${cell(own.find(p=>p.age===age))}</td><td>${cell(opp.find(p=>p.age===age))}</td></tr>`).join('')}</tbody></table></div></details>`;
+    const cell=p=>p?`${T('sc.avg',{v:`<strong>${p.mean.toLocaleString(LOC())}</strong>`})}<small class="cell-meta">${clock(p.start)}–${clock(p.end)} · ${T('sc.counted',{t:clock(p.covered)})}</small>`:'—';
+    return `<details class="age-resource-details"><summary>${T('sc.byAge')}</summary><div class="table-scroll"><table class="timeline comparison"><thead><tr><th scope="col">${T('sc.age')}</th><th scope="col">${T('common.me')}</th><th scope="col">${T('common.opp')}</th></tr></thead><tbody>${names.map(age=>`<tr><th scope="row">${TERM(age)}</th><td>${cell(own.find(p=>p.age===age))}</td><td>${cell(opp.find(p=>p.age===age))}</td></tr>`).join('')}</tbody></table></div></details>`;
   }
   function niceMax(v){
     if(v<=0)return 1;
@@ -48,7 +53,7 @@
     if(!valid(curve))return null;
     const points=pointsOf(curve),end=points.at(-1)[0],a=stats(points,1,300,end),b=stats(points,2,300,end),lines=[];
     if(a&&b){
-      lines.push(`5:00 이후 시간 가중 평균 자원: 나 ${a.mean.toLocaleString('ko-KR')} · 상대 ${b.mean.toLocaleString('ko-KR')}`);
+      lines.push(T('sc.after5',{a:a.mean.toLocaleString(LOC()),b:b.mean.toLocaleString(LOC())}));
 
     }
     return {lines};
@@ -62,13 +67,13 @@
     const ticks=[0,top/2,top];
     const minutes=[];for(let m=0;m*60<=end;m+=end>1800?10:5)minutes.push(m*60);
     const last=points[points.length-1];
-    return `<figure class="state-chart"><figcaption><strong>${esc(title)}</strong><span><b class="mine">━ 나 ${last[mineIndex].toLocaleString('ko-KR')}</b> <b class="theirs">━ 상대 ${last[theirsIndex].toLocaleString('ko-KR')}</b> <small>끝 시점</small></span></figcaption><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(title)}">${ticks.map(v=>`<line x1="${left}" x2="${right}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}" class="state-grid"/><text x="${left-5}" y="${(y(v)+3.5).toFixed(1)}" text-anchor="end" class="state-axis">${Math.round(v).toLocaleString('ko-KR')}</text>`).join('')}${minutes.map(t=>`<text x="${x(t).toFixed(1)}" y="${base+15}" text-anchor="middle" class="state-axis">${clock(t)}</text>`).join('')}<path d="${path(theirsIndex)}" class="state-line theirs"/><path d="${path(mineIndex)}" class="state-line mine"/></svg></figure>`;
+    return `<figure class="state-chart"><figcaption><strong>${esc(title)}</strong><span><b class="mine">━ ${T('common.me')} ${last[mineIndex].toLocaleString(LOC())}</b> <b class="theirs">━ ${T('common.opp')} ${last[theirsIndex].toLocaleString(LOC())}</b> <small>${T('sc.atEnd')}</small></span></figcaption><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(title)}">${ticks.map(v=>`<line x1="${left}" x2="${right}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}" class="state-grid"/><text x="${left-5}" y="${(y(v)+3.5).toFixed(1)}" text-anchor="end" class="state-axis">${Math.round(v).toLocaleString(LOC())}</text>`).join('')}${minutes.map(t=>`<text x="${x(t).toFixed(1)}" y="${base+15}" text-anchor="middle" class="state-axis">${clock(t)}</text>`).join('')}<path d="${path(theirsIndex)}" class="state-line theirs"/><path d="${path(mineIndex)}" class="state-line mine"/></svg></figure>`;
   }
   function render(curve,mine,theirs){
     if(!valid(curve))return '';
     const s=summary(curve);
     const points=curve.points.map(p=>p.length===5?[p[0],p[1],p[3]]:p);
-    return `<section class="state-curve" data-section="state-curve"><h3 class="detail-heading">자원 흐름 </h3>${s.lines.length?`<ul class="state-lines">${s.lines.map(l=>`<li>${esc(l)}</li>`).join('')}</ul>`:''}<div class="state-charts">${chart(points,1,2,'쌓아둔 자원 (식량+나무+금+돌)')}</div>${ageTable(curve,mine,theirs)}</section>`;
+    return `<section class="state-curve" data-section="state-curve"><h3 class="detail-heading">${T('curve.title')} </h3>${s.lines.length?`<ul class="state-lines">${s.lines.map(l=>`<li>${esc(l)}</li>`).join('')}</ul>`:''}<div class="state-charts">${chart(points,1,2,T('sc.banked'))}</div>${ageTable(curve,mine,theirs)}</section>`;
   }
   const api={summary,render,valid,stats,ageStats,resourceIcons};if(typeof module==='object'&&module.exports)module.exports=api;else global.SSAPOStateCurve=api;
 })(typeof window==='undefined'?globalThis:window);

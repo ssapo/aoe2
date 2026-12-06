@@ -12,8 +12,13 @@
  const GAP={few:2,many:5,ratio:0.25,small:10,minSpan:120};
  // APP-33: a difference counts only while it is near enough to the end; long matches look at their last 15 minutes
  const HORIZON=1200,LONG=2400,LATE=900;
+ // APP-34: texts come from i18n.js; of()/feudal()/engine() take an optional language ('ko' | 'en')
+ const I18N=()=>root.SSAPOI18n||(typeof module==='object'&&typeof require==='function'?require('./i18n.js'):null);
+ let LANG=null;
+ const T=(key,params)=>{const i=I18N();return i?i.t(key,params,LANG||undefined):key;};
+ const AGE=a=>{const i=I18N();return i?i.age(AGE_KEY[a],LANG||undefined):AGE_KEY[a];};
  const mmss=s=>Number.isFinite(s)?`${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,'0')}`:'—';
- const gap=s=>{s=Math.round(Math.abs(s));return s<60?`${s}초`:s%60?`${Math.floor(s/60)}분 ${s%60}초`:`${s/60}분`;};
+ const gap=s=>{s=Math.round(Math.abs(s));return s<60?T('verdict.gapS',{s}):s%60?T('verdict.gapMS',{m:Math.floor(s/60),s:s%60}):T('verdict.gapM',{m:s/60});};
  const reachOf=(m,a)=>{const v=m?.age_checkpoints?.[AGE_KEY[a]]?.reached_seconds;return Number.isFinite(v)?v:null;};
  // production commands (seconds, label, amount), duplicates dropped like civ-matchup cleanQueue
  function queue(m){
@@ -52,25 +57,25 @@
   for(const x of [4,3,2]){
    const m=reach.mine[x]!=null,t=reach.theirs[x]!=null;
    if(m===t)continue;
-   const age=AGE_KEY[x];
-   add(!m,90,m?`나만 ${age}`:`상대만 ${age}`,m?`나는 ${age}시대에 갔고(${mmss(reach.mine[x])}) 상대는 못 갔어요`:`상대는 ${age}시대에 갔고(${mmss(reach.theirs[x])}) 나는 못 갔어요`,'age-missing');
+   const age=AGE(x);
+   add(!m,90,T(m?'verdict.onlyMe':'verdict.onlyThem',{age}),m?T('verdict.onlyMeText',{age,t:mmss(reach.mine[x])}):T('verdict.onlyThemText',{age,t:mmss(reach.theirs[x])}),'age-missing');
    break;
   }
   // army in the deciding age
   const decided=decidedAge(mine,theirs,dur);
   if(decided!=null){
-   const age=AGE_KEY[decided],qa=queue(mine),qb=queue(theirs);
+   const age=AGE(decided),qa=queue(mine),qb=queue(theirs);
    const wa=windowOf(reach.mine,dur,decided),wb=windowOf(reach.theirs,dur,decided);
    if(wa&&wb&&(qa.length||qb.length)){
     const n=[army(qa,wa),army(qb,wb)],span=[wa[1]-wa[0],wb[1]-wb[0]];
     const lacks=(x,y,t)=>t>=GAP.minSpan&&y>=GAP.many&&(x<=GAP.few||x<y*GAP.ratio&&x<=GAP.small);
-    const counts=`군사 생산 명령 나 ${n[0]} · 상대 ${n[1]}`;
-    if(lacks(n[0],n[1],span[0]))add(true,100,`${age} 병력 공백`,`이 경기를 가른 ${age}시대에 내 병력이 ${n[0]<=GAP.few?'거의 없었어요':'크게 모자랐어요'} — ${counts}`,'army-gap');
-    else if(lacks(n[1],n[0],span[1]))add(false,100,`상대 ${age} 병력 공백`,`이 경기를 가른 ${age}시대에 상대 병력이 ${n[1]<=GAP.few?'거의 없었어요':'크게 모자랐어요'} — ${counts}`,'army-gap');
+    const counts=T('verdict.counts',{a:n[0],b:n[1]});
+    if(lacks(n[0],n[1],span[0]))add(true,100,T('verdict.gapShort',{age}),T('verdict.gapMine',{age,how:T(n[0]<=GAP.few?'verdict.almostNone':'verdict.farShort'),counts}),'army-gap');
+    else if(lacks(n[1],n[0],span[1]))add(false,100,T('verdict.gapShortThem',{age}),T('verdict.gapTheirs',{age,how:T(n[1]<=GAP.few?'verdict.almostNone':'verdict.farShort'),counts}),'army-gap');
     else if(Math.max(...n)>=10&&Math.max(...n)>=2*Math.min(...n))
-     add(n[0]<n[1],70,`${age} 병력 ${n[0]}:${n[1]}`,`이 경기를 가른 ${age}시대에 ${n[0]<n[1]?'상대':'내'} 병력 명령이 2배 넘게 많았어요 — ${counts}`,'army-ratio');
+     add(n[0]<n[1],70,T('verdict.ratioShort',{age,a:n[0],b:n[1]}),T(n[0]<n[1]?'verdict.ratioTheirs':'verdict.ratioMine',{age,counts}),'army-ratio');
     else if(n[0]<=GAP.few&&n[1]<=GAP.few&&Math.min(...span)>=GAP.minSpan)
-     add(null,20,`${age} 양쪽 병력 거의 없음`,`이 경기를 가른 ${age}시대엔 양쪽 모두 병력이 거의 없었어요 — ${counts}`,'army-both');
+     add(null,20,T('verdict.bothShort',{age}),T('verdict.bothText',{age,counts}),'army-both');
    }
   }
   // the biggest arrival gap among ages both reached (60 s or more) — only while it is still recent: an arrival
@@ -83,8 +88,8 @@
    if(!best||Math.abs(m-t)>Math.abs(best.d))best={x,d:m-t,m,t};
   }
   if(best&&Math.abs(best.d)>=60){
-   const age=AGE_KEY[best.x],late=best.d>0;
-   add(late,50+Math.min(30,Math.abs(best.d)/10),`${age} ${gap(best.d)} ${late?'늦음':'빠름'}`,`${age} 도달이 상대보다 ${gap(best.d)} ${late?'늦었어요':'빨랐어요'} — 나 ${mmss(best.m)} · 상대 ${mmss(best.t)}`,'age-time');
+   const age=AGE(best.x),late=best.d>0;
+   add(late,50+Math.min(30,Math.abs(best.d)/10),T(late?'verdict.ageShortLate':'verdict.ageShortEarly',{age,gap:gap(best.d)}),T(late?'verdict.ageLate':'verdict.ageEarly',{age,gap:gap(best.d),a:mmss(best.m),b:mmss(best.t)}),'age-time');
   }
   // (no 15-minute villager signal: checked on 681 published 1v1 matches on 12-06, the side with 8+ more villager
   // commands by 15 minutes won only 40% — more villager commands is not a reason the record can show)
@@ -92,41 +97,45 @@
   if(dur>=LONG){
    const w=[dur-LATE,dur],n=[army(queue(mine),w),army(queue(theirs),w)];
    if(Math.max(...n)>=20&&Math.max(...n)>=1.5*Math.min(...n))
-    add(n[0]<n[1],60,`마지막 15분 병력 ${n[0]}:${n[1]}`,`마지막 15분 동안 ${n[0]<n[1]?'상대':'내'} 군사 생산 명령이 더 많았어요 — 나 ${n[0]} · 상대 ${n[1]}`,'late-army');
+    add(n[0]<n[1],60,T('verdict.lateShort',{a:n[0],b:n[1]}),T(n[0]<n[1]?'verdict.lateTheirs':'verdict.lateMine',{a:n[0],b:n[1]}),'late-army');
   }
   return out.sort((x,y)=>y.weight-x.weight);
  }
- const RESULT={win:'승리',loss:'패배'};
- // {tone: 'good' | 'bad' | 'plain', kind, short, text, label}
- function of(match){
-  const a=match?.analysis,result=RESULT[match?.result]||'결과 미확인',label=`${result} · 가장 큰 차이`;
+ const RESULT={win:'result.win',loss:'result.loss'};
+ // {tone: 'good' | 'bad' | 'plain', kind, short, text, label}; language: 'ko' | 'en' (default: the page's)
+ function of(match,language){
+  LANG=language||null;
+  try{return verdictOf(match);}finally{LANG=null;}
+ }
+ function verdictOf(match){
+  const a=match?.analysis,result=T(RESULT[match?.result]||'result.unknown'),label=T('verdict.label',{result});
   const reason=text=>({tone:'plain',kind:'none',short:text,text,label});
-  if(!a)return reason({unavailable:'리플이 없어 결론 없음',parser_error:'분석 실패라 결론 없음'}[match?.analysis_status]||'분석 전이라 결론 없음');
+  if(!a)return reason(T({unavailable:'verdict.noReplay',parser_error:'verdict.failed'}[match?.analysis_status]||'verdict.pending'));
   const other=a.opponents?.length===1?a.opponents[0]:null,dur=Number(a.duration_game_seconds);
-  if(!other)return reason('1대1 상대 기록이 없어 결론 없음');
-  if(!(dur>0))return reason('경기 길이 기록이 없어 결론 없음');
+  if(!other)return reason(T('verdict.no1v1'));
+  if(!(dur>0))return reason(T('verdict.noLength'));
   const all=signals(a,other,dur),want=match.result==='loss'?true:match.result==='win'?false:null;
   const pick=all.find(s=>s.worse!==null&&(want===null||s.worse===want));
   if(pick)return {tone:pick.worse?'bad':'good',kind:pick.kind,short:pick.short,text:pick.text,label};
   const opposite=all.find(s=>s.worse!==null);
   if(opposite){
-   const tail=match.result==='loss'?'그런데도 진 경기예요 — 교전·컨트롤은 리플 기록에 없어요':'그런데도 이긴 경기예요 — 교전·컨트롤은 리플 기록에 없어요';
-   return {tone:'plain',kind:opposite.kind,short:`${opposite.short}에도 ${result}`,text:`${opposite.text}. ${tail}`,label};
+   const tail=T(match.result==='loss'?'verdict.stillLost':'verdict.stillWon');
+   return {tone:'plain',kind:opposite.kind,short:T('verdict.despite',{short:opposite.short,result}),text:`${opposite.text}. ${tail}`,label};
   }
-  if(dur<600)return {tone:'plain',kind:'short',short:`${Math.max(1,Math.round(dur/60))}분 만에 끝남`,text:`${mmss(dur)}에 끝난 짧은 경기라 시대·병력 차이가 쌓이기 전에 갈렸어요`,label};
+  if(dur<600)return {tone:'plain',kind:'short',short:T('verdict.shortGame',{n:Math.max(1,Math.round(dur/60))}),text:T('verdict.shortGameText',{t:mmss(dur)}),label};
   if(all[0])return {tone:'plain',kind:all[0].kind,short:all[0].short,text:all[0].text,label};
-  if(dur>=LONG)return {tone:'plain',kind:'long',short:`${Math.round(dur/60)}분 장기전 · 큰 차이 없음`,text:`${Math.round(dur/60)}분 넘게 이어진 긴 경기예요 — 초반 시대 차이는 오래전 일이고, 마지막 15분 병력 명령도 비슷했어요. 교전·컨트롤은 리플 기록에 없어요`,label};
-  return {tone:'plain',kind:'even',short:'큰 차이 없음',text:'시대 도달·병력 명령에서 큰 차이를 찾지 못했어요 — 교전·컨트롤은 리플 기록에 없어요',label};
+  if(dur>=LONG)return {tone:'plain',kind:'long',short:T('verdict.long',{n:Math.round(dur/60)}),text:T('verdict.longText',{n:Math.round(dur/60)}),label};
+  return {tone:'plain',kind:'even',short:T('verdict.even'),text:T('verdict.evenText'),label};
  }
  // the list line's other two parts: my Feudal arrival and how far the engine matched this match
- function feudal(match){
-  const t=reachOf(match?.analysis?.metrics,2);
-  return t!=null?`봉건 ${mmss(t)}`:match?.analysis?'봉건 기록 없음':'봉건 —';
+ function feudal(match,language){
+  const t=reachOf(match?.analysis?.metrics,2),i=I18N(),tr=(k,p)=>i?i.t(k,p,language):k;
+  return t!=null?tr('verdict.feudal',{t:mmss(t)}):tr(match?.analysis?'verdict.feudalNone':'verdict.feudalDash');
  }
- function engine(match){
-  const a=match?.analysis,until=Number(a?.engine_income?.verified_until_seconds),dur=Number(a?.duration_game_seconds);
-  if(!(until>0))return '엔진 재현 없음';
-  return dur>0&&until>=dur-1?'엔진 재현 끝까지':`엔진 재현 ${mmss(until)}까지`;
+ function engine(match,language){
+  const a=match?.analysis,until=Number(a?.engine_income?.verified_until_seconds),dur=Number(a?.duration_game_seconds),i=I18N(),tr=(k,p)=>i?i.t(k,p,language):k;
+  if(!(until>0))return tr('verdict.engineNone');
+  return dur>0&&until>=dur-1?tr('verdict.engineAll'):tr('verdict.engineUntil',{t:mmss(until)});
  }
  const api={of,feudal,engine,signals,decidedAge};
  if(typeof module==='object'&&module.exports)module.exports=api;else root.SSAPOVerdict=api;

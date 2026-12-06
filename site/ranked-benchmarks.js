@@ -3,7 +3,11 @@
   const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const finite=v=>Number.isFinite(v)&&v>=0;
   const clock=s=>`${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,'0')}`;
-  const num=n=>Math.round(n).toLocaleString('ko-KR');
+  // APP-34: the texts come from i18n.js (the page's language)
+  const I18N=()=>global.SSAPOI18n||(typeof module==='object'&&typeof require==='function'?require('./i18n.js'):null);
+  const T=(key,params)=>{const i=I18N();return i?i.t(key,params):key;};
+  const TERM=word=>{const i=I18N();return i?i.term(word):word;};
+  const num=n=>Math.round(n).toLocaleString(I18N()?.locale()||'ko-KR');
   const ages=['봉건','성주','왕정'],times=[300,600,900,1200,1500,1800];
   function quantile(values,q){
     const a=[...values].sort((a,b)=>a-b),at=(a.length-1)*q,lo=Math.floor(at);
@@ -43,7 +47,7 @@
     {id:'open',label:'열린 맵',maps:['Arabia','Arabian Desert','Atacama','Socotra','Steppe','Serengeti','Valley','valley.rms2','Acropolis','acropolis.rms2','Kilimanjaro','Runestones','Ghost Lake','Ghost_Lake','Golden Pit','goldenpit.rms2','Gold Rush','Land Madness','Lombardia','Mongolia']},
     {id:'closed',label:'닫힌 맵',maps:['Arena','Hideout','Enclosed','Fortress','Black Forest','Amazon Tunnel','Fortified Clearing','Michi']},
   ];
-  const kindLabel=maps=>(MAP_GROUPS.find(g=>(maps||[]).some(m=>g.maps.includes(m)))||{label:'비슷한 맵'}).label;
+  const kindLabel=maps=>{const g=MAP_GROUPS.find(g=>(maps||[]).some(m=>g.maps.includes(m)));return T(g?'rb.'+g.id:'rb.similar');};
   const MIN_MATCHES=5,MIN_PLAYERS=2;
   const groupOf=map=>MAP_GROUPS.find(g=>g.maps.includes(map))||null;
   /* {reference, shortage}: the narrowest set of games that still has enough of them.
@@ -86,12 +90,12 @@
     return {reference:null,shortage:{same:sameAll.matches,group:groupAll?groupAll.matches:null}};
   }
   const select=(source,context,pick)=>choose(source,context,pick).reference;
-  const civName=civ=>(global.SSAPOCivNames&&global.SSAPOCivNames[civ])||civ;
+  const civName=civ=>I18N()?.lang()==='en'?civ:(global.SSAPOCivNames&&global.SSAPOCivNames[civ])||civ;
   /* Which games a reference used, in plain words without the count: "열린 맵 · 프랑크 · 스카웃". */
   function where(reference){
     if(!reference||!['map','group'].includes(reference.tier))return '';
     const filters=reference.filters||(reference.sameCiv?['civ']:[]);
-    return [reference.tier==='map'?'같은 맵':kindLabel(reference.maps),
+    return [reference.tier==='map'?T('rb.sameMap'):kindLabel(reference.maps),
       ...(filters.includes('civ')&&reference.civilization?[civName(reference.civilization)]:[]),
       ...(filters.includes('opening')&&reference.openingLabel?[reference.openingLabel]:[])].join(' · ');
   }
@@ -99,12 +103,12 @@
   function basis(reference){
     if(!reference||!finite(reference.matches))return '';
     const place=where(reference);
-    return place?`${place} ${reference.matches}경기`:'';
+    return place?T('rb.basisN',{place,n:reference.matches}):'';
   }
   function shortageText(result){
     const s=result?.shortage;
     if(!s||['resources','ages','villagers'].some(k=>result[k]?.length))return '';
-    return `이 맵은 ${result.minRating||2000}점 이상 기준 경기가 부족해요(같은 맵 ${s.same}경기, ${s.group===null?'열린 맵·닫힌 맵 어느 쪽에도 안 넣은 맵':`같은 종류 맵 ${s.group}경기`}; ${MIN_MATCHES}경기·${MIN_PLAYERS}명 이상 필요)`;
+    return T('rb.shortage',{r:result.minRating||2000,same:s.same,group:s.group===null?T('rb.noGroup'):T('rb.groupN',{n:s.group}),min:MIN_MATCHES,players:MIN_PLAYERS});
   }
   /* Engine food by source at whole minutes inside the verified span (mirror of scripts/ranked_benchmarks.py food_sources).
      at[minute] = [sheep, hunt, berries, farm, rest]; left[minute] = food left on animals this side finished alone by then. */
@@ -145,11 +149,11 @@
     const rows=[];
     FOOD_NAMES.forEach((name,i)=>{
       const reference=choose(source,context,s=>{const v=sampleAt(s),t=v&&sum(v);return t>0?v[i]/t*100:null;}).reference,value=Math.round(mine[i]/total*100);
-      if(reference&&(value>0||reference.median>0))rows.push({label:`${name} 비율`,value,reference,delta:value-reference.median,unit:'%'});
+      if(reference&&(value>0||reference.median>0))rows.push({label:T('rb.share',{name:TERM(name)}),value,reference,delta:value-reference.median,unit:'%'});
     });
     if(finite(own.left?.[at])){
       const reference=choose(source,context,s=>sampleAt(s)&&finite(s.food.left?.[at])?s.food.left[at]:null).reference;
-      if(reference)rows.push({label:'남긴 식량',value:own.left[at],reference,delta:own.left[at]-reference.median,unit:'food',left:true});
+      if(reference)rows.push({label:T('rb.leftFood'),value:own.left[at],reference,delta:own.left[at]-reference.median,unit:'food',left:true});
     }
     return rows.length?{seconds:at,rows}:null;
   }
@@ -158,10 +162,10 @@
     const result={resources:[],ages:[],villagers:[],food:null,ownResources:ownWindows(a?.state_curve,a?.duration_game_seconds,state),minRating:source?.min_rating||2000};
     // APP-20: the section stays in every match, so say why there is nothing to compare
     const rating=result.minRating;
-    if(!a){result.why='분석이 없어 비교할 수 없어요.';return result;}
-    if(!own?.available){result.why='예전 분석이라 비교할 기록이 없어요. 다시 분석되면 나와요.';return result;}
-    if(m?.recording_restored){result.why=`재개한 경기라 ${rating}점 이상 기준과 비교하지 않아요.`;return result;}
-    if(source?.schema_version!==1){result.why=`${rating}점 이상 기준 자료를 불러오지 못했어요.`;return result;}
+    if(!a){result.why=T('rb.noAnalysis');return result;}
+    if(!own?.available){result.why=T('rb.old');return result;}
+    if(m?.recording_restored){result.why=T('rb.restored',{r:rating});return result;}
+    if(source?.schema_version!==1){result.why=T('rb.noSource',{r:rating});return result;}
     const context={matchId:match.id,profileId,map:match.map,civilization:a.civilization,opening:own.opening};
     result.food=foodRows(a,context,source);
     const pickFrom=picker=>{
@@ -172,18 +176,18 @@
     const add=(kind,label,value,reference,more={})=>{if(reference)result[kind].push({label,value,reference,delta:value-reference.median,...more});};
     for(const age of ages){
       const value=m.age_checkpoints?.[age]?.reached_seconds;
-      if(finite(value))add('ages',`${age} 도달`,value,pickFrom(s=>s.ages?.[age]),{age});
+      if(finite(value))add('ages',T('age.reached',{age:TERM(age)}),value,pickFrom(s=>s.ages?.[age]),{age});
     }
     const points=state?.valid(a.state_curve)?a.state_curve.points.map(p=>p.length===5?[p[0],p[1],p[3]]:p):null;
     for(const at of times){
       if(at>a.duration_game_seconds)continue;
       const band=tcBand(m,at),stage=stageAt(m,at),value=own.checkpoints?.find(p=>p.seconds===at)?.villager_requests;
-      if(band&&stage&&finite(value))add('villagers',`${at/60}분 주민 요청`,value,pickFrom(s=>{
+      if(band&&stage&&finite(value))add('villagers',T('rb.vilAt',{m:at/60}),value,pickFrom(s=>{
         const row=s.checkpoints?.[at]?.villagers;return row?.stage===stage&&row?.tc===band?row.value:null;
       }),{at});
       const resourceStage=stageAt(m,at-300),stats=points&&at>=600?state.stats(points,1,at-300,at):null;
       const covered=points?points.slice(0,-1).reduce((sum,p,i)=>sum+(points[i+1][0]-p[0]<=30?Math.max(0,Math.min(at,points[i+1][0])-Math.max(at-300,p[0])):0),0):0;
-      if(band&&resourceStage&&stats&&covered>=270)add('resources',`${(at-300)/60}–${at/60}분 평균`,stats.mean,pickFrom(s=>{
+      if(band&&resourceStage&&stats&&covered>=270)add('resources',T('rb.resAvg',{a:(at-300)/60,b:at/60}),stats.mean,pickFrom(s=>{
         const row=s.checkpoints?.[at]?.resources;return row?.stage===resourceStage&&row?.tc===band?row.value:null;
       }),{at,start:at-300,end:at,peak:Math.max(...points.filter((p,i)=>i<points.length-1&&p[0]<at&&points[i+1][0]>at-300&&points[i+1][0]-p[0]<=30).map(p=>p[1]))});
     }
@@ -191,9 +195,9 @@
   }
   /* Food comparison: a details table in the numbers tab, one or two short lines in the overview. */
   function foodGap(r){
-    if(r.delta===0)return '같음';
+    if(r.delta===0)return T('rb.same');
     const n=Math.round(Math.abs(r.delta));
-    return r.unit==='%'?`${n}%p ${r.delta>0?'높음':'낮음'}`:`${num(n)} ${r.delta>0?'많음':'적음'}`;
+    return r.unit==='%'?T(r.delta>0?'rb.higher':'rb.lower',{n}):T(r.delta>0?'rb.more':'rb.less',{n:num(n)});
   }
   function renderFood(result,compact,basisNote){
     const f=result?.food;
@@ -204,46 +208,46 @@
       return [widest,left].filter(Boolean).map(r=>`<p><span>${clock(f.seconds)} ${esc(r.label)} <b>${value(r,r.value)}</b></span><small>${rating}+ ${value(r,r.reference.median)} · ${foodGap(r)} · ${esc(basis(r.reference))}</small></p>`).join('');
     }
     const rows=f.rows.map(r=>`<tr><th scope="row">${esc(r.label)}</th><td>${value(r,r.value)}</td><td>${value(r,r.reference.median)}</td><td>${foodGap(r)}</td></tr>`).join('');
-    return `<details class="ranked-details" data-section="ranked-food"><summary>식량 출처 비교 <small>${clock(f.seconds)} 시점</small></summary><div class="table-scroll"><table class="timeline comparison ranked-table"><thead><tr><th>항목</th><th>나</th><th>${rating}+</th><th>차이</th></tr></thead><tbody>${rows}</tbody></table></div>${basisNote(f.rows)}<p class="ranked-basis"><span>경기 재현으로 확인된 구간 안에서 ${clock(f.seconds)}까지 일꾼이 가져온 식량의 비율이에요. 남긴 식량은 다 먹고 떠난 양·사냥감에 남은 양이에요.</span></p></details>`;
+    return `<details class="ranked-details" data-section="ranked-food"><summary>${T('rb.foodTitle')} <small>${T('rb.foodAt',{t:clock(f.seconds)})}</small></summary><div class="table-scroll"><table class="timeline comparison ranked-table"><thead><tr><th>${T('common.item')}</th><th>${T('common.me')}</th><th>${rating}+</th><th>${T('rb.diff')}</th></tr></thead><tbody>${rows}</tbody></table></div>${basisNote(f.rows)}<p class="ranked-basis"><span>${T('rb.foodNote',{t:clock(f.seconds)})}</span></p></details>`;
   }
   // APP-20: the section (and each of its rows) is drawn in every match; a missing part says why
-  const FOOD_WHY='경기 재현이 원본과 맞는 구간이 4분 이상이고 같은 조건의 기준 경기가 있어야 비교해요.';
+  const FOOD_WHY=()=>T('rb.foodWhy');
   function render(result,compact=false,reason=''){
     const short=shortageText(result),rating=result?.minRating||2000;
-    const head=`<div class="panel-toolbar"><h3 class="detail-heading">내 자원 흐름</h3>${compact?'<button class="subtle" data-open-panel="numbers">자세히 →</button>':''}</div>`;
+    const head=`<div class="panel-toolbar"><h3 class="detail-heading">${T('rb.title')}</h3>${compact?`<button class="subtle" data-open-panel="numbers">${T('rb.details')}</button>`:''}</div>`;
     const open=`<section class="ranked-benchmarks" data-section="${compact?'ranked-quick':'ranked'}">${head}`;
     if(!result||(!short&&!result.food&&!['resources','ages','villagers','ownResources'].some(k=>result[k]?.length)))
-      return `${open}<p class="section-why">${esc(reason||result?.why||`이 경기는 ${rating}점 이상 기준과 비교할 항목이 없어요.`)}</p>${compact?'':[['ages','시대업'],['villagers','시간대별 주민'],['resources','시간대별 자원'],['food','식량 출처']].map(([key,title])=>`<details class="ranked-details" data-section="ranked-${key}"><summary>${title} 비교</summary><p class="ranked-basis">위와 같은 이유로 비교할 항목이 없어요.</p></details>`).join('')}</section>`;
-    const lack=short||(result.shortage?`같은 조건의 ${rating}점 이상 기준 경기가 부족해요.`:`이 항목은 ${rating}점 이상 기준과 비교할 기록이 없어요.`);
+      return `${open}<p class="section-why">${esc(reason||result?.why||T('rb.nothing',{r:rating}))}</p>${compact?'':['ages','villagers','resources','food'].map(key=>`<details class="ranked-details" data-section="ranked-${key}"><summary>${T('rb.compare',{title:T('rb.'+key)})}</summary><p class="ranked-basis">${T('rb.sameReason')}</p></details>`).join('')}</section>`;
+    const lack=short||T(result.shortage?'rb.lackSame':'rb.lackItem',{r:rating});
     const based=r=>{const text=basis(r.reference);return text?` · ${esc(text)}`:'';};
     const gap=(r,time=false)=>{
-      if(r.delta===0)return '같음';
-      const seconds=Math.round(Math.abs(r.delta)),difference=time?(seconds>=60?clock(seconds):`${seconds}초`):num(Math.abs(r.delta));
-      return `${difference} ${time?(r.delta>0?'늦음':'빠름'):(r.delta>0?'많음':'적음')}`;
+      if(r.delta===0)return T('rb.same');
+      const seconds=Math.round(Math.abs(r.delta)),difference=time?(seconds>=60?clock(seconds):T('common.sec',{n:seconds})):num(Math.abs(r.delta));
+      return T(time?(r.delta>0?'rb.later':'rb.earlier'):(r.delta>0?'rb.more':'rb.less'),{n:difference});
     };
     // Keep the player's own resource window primary whether or not a benchmark exists.
     const ownHero=[...(result.ownResources||[])].sort((a,b)=>b.value-a.value||a.start-b.start)[0];
     const hero=ownHero||[...result.resources].sort((a,b)=>b.value-a.value||a.start-b.start)[0];
     const reference=hero&&result.resources.find(r=>r.start===hero.start&&r.end===hero.end);
-    const heroHtml=!hero?'<p class="section-why">보유 자원 구간을 계산할 자원 기록이 없어요.</p>':`<article class="ranked-resource resource-window"><header><div>${global.SSAPOStateCurve?.resourceIcons||''}<span>보유 자원 합계</span></div><time>${clock(hero.start)}–${clock(hero.end)}</time></header><dl class="resource-metrics"><div class="resource-primary"><dt>내 평균</dt><dd>${num(hero.value)}</dd></div><div><dt>최대 보유</dt><dd>${num(hero.peak)}</dd></div></dl>${finite(hero.opponent)?`<div class="resource-opponent-line"><span>같은 시간 상대 평균</span><strong>${num(hero.opponent)}</strong></div>`:''}${reference?`<p class="ranked-inline">${result.minRating}+ 중앙값 ${num(reference.reference.median)} · ${gap(reference)}${based(reference)}</p>`:''}</article>`;
+    const heroHtml=!hero?`<p class="section-why">${T('rb.noHero')}</p>`:`<article class="ranked-resource resource-window"><header><div>${global.SSAPOStateCurve?.resourceIcons||''}<span>${T('rb.held')}</span></div><time>${clock(hero.start)}–${clock(hero.end)}</time></header><dl class="resource-metrics"><div class="resource-primary"><dt>${T('rb.myAvg')}</dt><dd>${num(hero.value)}</dd></div><div><dt>${T('rb.peak')}</dt><dd>${num(hero.peak)}</dd></div></dl>${finite(hero.opponent)?`<div class="resource-opponent-line"><span>${T('rb.oppAvg')}</span><strong>${num(hero.opponent)}</strong></div>`:''}${reference?`<p class="ranked-inline">${T('rb.median',{r:result.minRating,v:num(reference.reference.median),gap:gap(reference)})}${based(reference)}</p>`:''}</article>`;
     const row=(r,time=false)=>`<tr><th scope="row">${esc(r.label)}</th><td>${time?clock(r.value):num(r.value)}</td><td>${time?clock(r.reference.median):num(r.reference.median)}</td><td>${gap(r,time)}</td></tr>`;
     const basisNote=rows=>{
       const used=rows.filter(r=>basis(r.reference));
       if(!used.length)return '';
       const places=[...new Set(used.map(r=>where(r.reference)))],counts=used.map(r=>r.reference.matches),low=Math.min(...counts),high=Math.max(...counts);
-      const text=places.length===1?`기준: ${result.minRating}점 이상 · ${places[0]} ${low===high?low:`${low}~${high}`}경기`:`기준(${result.minRating}점 이상) — ${used.map(r=>`${r.label}: ${basis(r.reference)}`).join(' / ')}`;
-      return `<p class="ranked-basis">${esc(text)}${used.some(r=>r.reference.tier==='group')?' <span>같은 맵 기준 경기가 부족해서 같은 종류(열린 맵/닫힌 맵)끼리 비교했어요.</span>':''}</p>`;
+      const text=places.length===1?T('rb.basisOne',{r:result.minRating,place:places[0],n:low===high?low:`${low}~${high}`}):T('rb.basisMany',{r:result.minRating,list:used.map(r=>`${r.label}: ${basis(r.reference)}`).join(' / ')});
+      return `<p class="ranked-basis">${esc(text)}${used.some(r=>r.reference.tier==='group')?` <span>${T('rb.groupNote')}</span>`:''}</p>`;
     };
-    const table=(rows,time)=>`<div class="table-scroll"><table class="timeline comparison ranked-table"><thead><tr><th>항목</th><th>나</th><th>${result.minRating}+</th><th>차이</th></tr></thead><tbody>${rows.map(r=>row(r,time)).join('')}</tbody></table></div>${basisNote(rows)}`;
+    const table=(rows,time)=>`<div class="table-scroll"><table class="timeline comparison ranked-table"><thead><tr><th>${T('common.item')}</th><th>${T('common.me')}</th><th>${result.minRating}+</th><th>${T('rb.diff')}</th></tr></thead><tbody>${rows.map(r=>row(r,time)).join('')}</tbody></table></div>${basisNote(rows)}`;
     const age=result.ages.find(r=>r.age==='성주')||result.ages[0],villager=result.villagers.find(r=>r.at===900)||result.villagers[0];
-    const quick=[[age,'성주 도달'],[villager,'15분 주민 요청']].map(([r,name])=>{
-      if(!r)return `<p><span>${name}</span><small>${result.shortage?'같은 조건의 기준 경기 부족':'비교할 기록 없음'}</small></p>`;
+    const quick=[[age,T('rb.castle')],[villager,T('rb.vil15')]].map(([r,name])=>{
+      if(!r)return `<p><span>${name}</span><small>${T(result.shortage?'rb.lackShort':'rb.noRecord')}</small></p>`;
       const time=result.ages.includes(r);
       return `<p><span>${esc(r.label)} <b>${time?clock(r.value):num(r.value)}</b></span><small>${result.minRating}+ ${time?clock(r.reference.median):num(r.reference.median)} · ${gap(r,time)}${based(r)}</small></p>`;
     }).join('');
     const food=renderFood(result,compact,basisNote);
-    const foodWhy=compact?'<p><span>식량 비율</span><small>경기 재현 구간이 짧거나 기준 경기 부족</small></p>':`<details class="ranked-details" data-section="ranked-food"><summary>식량 출처 비교</summary><p class="ranked-basis">${esc(FOOD_WHY)}</p></details>`;
-    const details=compact?`<div class="ranked-quick">${quick}${food||foodWhy}</div>`:[['ages','시대업',true],['villagers','시간대별 주민',false],['resources','시간대별 자원',false]].map(([key,title,time])=>`<details class="ranked-details" data-section="ranked-${key}"><summary>${title} 비교</summary>${result[key].length?table(result[key],time):`<p class="ranked-basis">${esc(lack)}</p>`}</details>`).join('')+(food||foodWhy);
+    const foodWhy=compact?`<p><span>${T('rb.foodShare')}</span><small>${T('rb.foodShort')}</small></p>`:`<details class="ranked-details" data-section="ranked-food"><summary>${T('rb.foodTitle')}</summary><p class="ranked-basis">${esc(FOOD_WHY())}</p></details>`;
+    const details=compact?`<div class="ranked-quick">${quick}${food||foodWhy}</div>`:[['ages',true],['villagers',false],['resources',false]].map(([key,time])=>`<details class="ranked-details" data-section="ranked-${key}"><summary>${T('rb.compare',{title:T('rb.'+key)})}</summary>${result[key].length?table(result[key],time):`<p class="ranked-basis">${esc(lack)}</p>`}</details>`).join('')+(food||foodWhy);
     return `${open}${heroHtml}${details}${short?`<p class="ranked-basis ranked-shortage">${esc(short)}</p>`:''}</section>`;
   }
   const api={select,choose,compare,render,stageAt,tcBand,basis,where,shortageText,groupOf,kindLabel,MAP_GROUPS,foodAt,foodRows,renderFood};

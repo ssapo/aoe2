@@ -2,8 +2,13 @@
 (function(global){
   'use strict';
   const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  // APP-34: the texts come from i18n.js (the page's language)
+  const I18N=()=>global.SSAPOI18n||(typeof module==='object'&&typeof require==='function'?require('./i18n.js'):null);
+  const T=(key,params)=>{const i=I18N();return i?i.t(key,params):key;};
+  const TERM=word=>{const i=I18N();return i?i.term(word):word;};
+  const LOC=()=>{const i=I18N();return i?i.locale():'ko-KR';};
   const clock=s=>`${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,'0')}`;
-  const num=v=>Math.round(v).toLocaleString('ko-KR');
+  const num=v=>Math.round(v).toLocaleString(LOC());
   const RESOURCES=[['식량',1,5],['나무',2,6],['금',3,7],['돌',4,8]];
   const valid=d=>!!d&&Array.isArray(d.points)&&d.points.length>=2&&d.points.every(p=>Array.isArray(p)&&p.length===9&&p.every(Number.isFinite))&&Number.isFinite(d.verified_until_seconds);
   function niceMax(v){
@@ -31,7 +36,7 @@
     const path=i=>points.map((p,k)=>`${k?'L':'M'}${x(p[0]).toFixed(1)},${y(p[i]).toFixed(1)}`).join(' ');
     const minutes=[];for(let m=0;m*60<=end;m+=end>1800?10:5)minutes.push(m*60);
     const last=points[points.length-1];
-    return `<figure class="state-chart"><figcaption><strong>${esc(title)}</strong><span><b class="mine">━ 나 ${num(last[mineIndex])}</b> <b class="theirs">━ 상대 ${num(last[theirsIndex])}</b> <small>${clock(end)}까지</small></span></figcaption><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(title)} 누적 수입">${[0,top/2,top].map(v=>`<line x1="${left}" x2="${right}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}" class="state-grid"/><text x="${left-5}" y="${(y(v)+3.5).toFixed(1)}" text-anchor="end" class="state-axis">${num(v)}</text>`).join('')}${minutes.map(t=>`<text x="${x(t).toFixed(1)}" y="${base+15}" text-anchor="middle" class="state-axis">${clock(t)}</text>`).join('')}<path d="${path(theirsIndex)}" class="state-line theirs"/><path d="${path(mineIndex)}" class="state-line mine"/></svg></figure>`;
+    return `<figure class="state-chart"><figcaption><strong>${esc(title)}</strong><span><b class="mine">━ ${T('common.me')} ${num(last[mineIndex])}</b> <b class="theirs">━ ${T('common.opp')} ${num(last[theirsIndex])}</b> <small>${T('ei.until',{t:clock(end)})}</small></span></figcaption><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(T('ei.chartLabel',{title}))}">${[0,top/2,top].map(v=>`<line x1="${left}" x2="${right}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}" class="state-grid"/><text x="${left-5}" y="${(y(v)+3.5).toFixed(1)}" text-anchor="end" class="state-axis">${num(v)}</text>`).join('')}${minutes.map(t=>`<text x="${x(t).toFixed(1)}" y="${base+15}" text-anchor="middle" class="state-axis">${clock(t)}</text>`).join('')}<path d="${path(theirsIndex)}" class="state-line theirs"/><path d="${path(mineIndex)}" class="state-line mine"/></svg></figure>`;
   }
   /* By source: one stored row is [seconds, 9 of mine, 9 of the opponent's]; 7 food sources, then gold from mines and other gold. */
   const FOOD=['가축','사냥','열매','농장','물고기','기타']; // shown rows; boar and deer are one row (사냥)
@@ -67,7 +72,7 @@
     const total=values.reduce((a,b)=>a+b,0);
     return `<ul class="source-rows">${names.map(([name,i])=>{
       const share=total>0?Math.round(values[i]/total*100):0;
-      return `<li><span class="source-name">${esc(name)}</span><span class="source-bar ${side}" aria-hidden="true"><i style="width:${share}%"></i></span><span class="source-amount">${esc(num(values[i]))}</span><span class="source-share">${share}%</span></li>`;
+      return `<li><span class="source-name">${esc(TERM(name))}</span><span class="source-bar ${side}" aria-hidden="true"><i style="width:${share}%"></i></span><span class="source-amount">${esc(num(values[i]))}</span><span class="source-share">${share}%</span></li>`;
     }).join('')}</ul>`;
   }
   /* By animal: what each side's gatherers brought in from every single sheep, boar and deer by the counted time.
@@ -94,34 +99,34 @@
     const s=animals(d);
     if(!s){
       const part=d&&d.animals,until=part&&Number.isFinite(part.until_seconds)?part.until_seconds:Number.isFinite(d&&d.verified_until_seconds)?d.verified_until_seconds:null;
-      const why=part?`확인된 구간(${until===null?'—':clock(until)}) 안에 일꾼이 식량을 가져온 동물이 없어요.`:'동물별 기록이 없는 예전 분석이에요. 다시 분석되면 나와요.';
-      return `<div class="source-block animal-block" data-section="animals"><h4>동물별 먹은 양</h4><p class="section-why">${esc(why)}</p></div>`;
+      const why=part?T('ei.noAnimalsInSpan',{t:until===null?'—':clock(until)}):T('ei.oldAnimals');
+      return `<div class="source-block animal-block" data-section="animals"><h4>${T('ei.animals')}</h4><p class="section-why">${esc(why)}</p></div>`;
     }
-    const kinds=list=>list.length?list.map(k=>`<p class="animal-kind"><b>${esc(k.name)} ${k.rows.length}마리</b> · ${esc(num(k.eaten))}${k.full!==null?` / ${esc(num(k.full))}`:''}</p><ul class="animal-chips">${k.rows.map(r=>`<li${r.wasted?' class="left"':''}>${esc(num(r.eaten))}${r.wasted?`<small>남김 ${esc(num(r.left))}</small>`:''}</li>`).join('')}</ul>`).join(''):'<p class="animal-kind">먹은 동물 없음</p>';
+    const kinds=list=>list.length?list.map(k=>`<p class="animal-kind"><b>${esc(T('ei.animalCount',{name:TERM(k.name),n:k.rows.length}))}</b> · ${esc(num(k.eaten))}${k.full!==null?` / ${esc(num(k.full))}`:''}</p><ul class="animal-chips">${k.rows.map(r=>`<li${r.wasted?' class="left"':''}>${esc(num(r.eaten))}${r.wasted?`<small>${esc(T('ei.left',{n:num(r.left)}))}</small>`:''}</li>`).join('')}</ul>`).join(''):`<p class="animal-kind">${T('ei.noAnimals')}</p>`;
     const count=list=>list.reduce((a,k)=>a+k.rows.length,0);
-    return `<div class="source-block animal-block" data-section="animals"><h4>동물별 먹은 양 <small>${clock(s.seconds)}까지 · 한 마리마다 일꾼이 가져온 식량</small></h4><div class="source-sides">${[['mine','나',s.own],['theirs','상대',s.opponent]].map(([side,who,list])=>`<div class="source-side"><strong class="${side}">${esc(who)} · ${count(list)}마리</strong>${kinds(list)}</div>`).join('')}</div><p class="source-note">확인된 시각까지만 센 값이에요. 그때 먹고 있던 동물은 적게 나와요.</p></div>`;
+    return `<div class="source-block animal-block" data-section="animals"><h4>${T('ei.animals')} <small>${T('ei.animalsSub',{t:clock(s.seconds)})}</small></h4><div class="source-sides">${[['mine',T('common.me'),s.own],['theirs',T('common.opp'),s.opponent]].map(([side,who,list])=>`<div class="source-side"><strong class="${side}">${esc(T('ei.sideCount',{who,n:count(list)}))}</strong>${kinds(list)}</div>`).join('')}</div><p class="source-note">${T('ei.animalsNote')}</p></div>`;
   }
   function renderSources(d,timelines){
     const s=sources(d,timelines);
     if(!s){
-      const why='<p class="section-why">이 경기는 출처별 기록이 없어요. 예전 분석이면 다시 분석될 때 나와요.</p>';
-      return `<div class="income-sources"><div class="source-block" data-section="food-sources"><h4>식량 출처</h4>${why}</div>${renderAnimals(d)}<div class="source-block" data-section="gold-sources"><h4>금 출처</h4>${why}</div></div>`;
+      const why=`<p class="section-why">${T('ei.noSources')}</p>`;
+      return `<div class="income-sources"><div class="source-block" data-section="food-sources"><h4>${T('ei.food')}</h4>${why}</div>${renderAnimals(d)}<div class="source-block" data-section="gold-sources"><h4>${T('ei.gold')}</h4>${why}</div></div>`;
     }
     const sum=list=>list.reduce((a,b)=>a+b,0);
-    const block=(title,names,pick,id)=>`<div class="source-block" data-section="${id}"><h4>${esc(title)} <small>${clock(s.seconds)}까지 일꾼이 가져온 양</small></h4><div class="source-sides">${[['mine','나',s.own],['theirs','상대',s.opponent]].map(([side,who,data])=>`<div class="source-side"><strong class="${side}">${esc(who)} · ${esc(num(sum(pick(data))))}</strong>${sourceRows(names,pick(data),side)}</div>`).join('')}</div></div>`;
-    return `<div class="income-sources">${block('식량 출처',s.foodShown,x=>x.food,'food-sources')}${renderAnimals(d)}${block('금 출처',GOLD.map((name,i)=>[name,i]),x=>x.gold,'gold-sources')}<p class="source-note">생산을 취소해 돌려받은 자원은 여기에 넣지 않았어요. 그래서 위 그래프의 숫자보다 적을 수 있어요.</p></div>`;
+    const block=(title,names,pick,id)=>`<div class="source-block" data-section="${id}"><h4>${esc(title)} <small>${T('ei.sourcesSub',{t:clock(s.seconds)})}</small></h4><div class="source-sides">${[['mine',T('common.me'),s.own],['theirs',T('common.opp'),s.opponent]].map(([side,who,data])=>`<div class="source-side"><strong class="${side}">${esc(who)} · ${esc(num(sum(pick(data))))}</strong>${sourceRows(names,pick(data),side)}</div>`).join('')}</div></div>`;
+    return `<div class="income-sources">${block(T('ei.food'),s.foodShown,x=>x.food,'food-sources')}${renderAnimals(d)}${block(T('ei.gold'),GOLD.map((name,i)=>[name,i]),x=>x.gold,'gold-sources')}<p class="source-note">${T('ei.refundNote')}</p></div>`;
   }
   function render(d,timelines){
     const s=summary(d);
     if(!s||!s.shown.length)return '';
-    const lines=[`${clock(s.at)}까지 모은 자원: 나 ${num(s.own)} · 상대 ${num(s.opponent)}`];
-    if(s.widest&&s.widest.gap!==0)lines.push(`가장 크게 벌어진 때: ${clock(s.widest.seconds)}, ${s.widest.gap>0?'내가':'상대가'} ${num(Math.abs(s.widest.gap))} 더 모음`);
-    return `<section class="state-curve engine-income" data-section="engine-income"><h3 class="detail-heading">자원별 누적 수입 <small>경기 재현 · ${clock(s.until)}까지 확인됨${d.engine_version&&d.engine_version.research_commit?` · 엔진 ${esc(d.engine_version.research_commit)}`:''}</small></h3><ul class="state-lines">${lines.map(l=>`<li>${esc(l)}</li>`).join('')}</ul><div class="state-charts">${s.shown.map(([name,a,b])=>chart(d.points,a,b,name)).join('')}</div>${renderSources(d,timelines)}</section>`;
+    const lines=[T('ei.gathered',{t:clock(s.at),a:num(s.own),b:num(s.opponent)})];
+    if(s.widest&&s.widest.gap!==0)lines.push(T('ei.widest',{t:clock(s.widest.seconds),who:T(s.widest.gap>0?'ei.whoMe':'ei.whoThem'),n:num(Math.abs(s.widest.gap))}));
+    return `<section class="state-curve engine-income" data-section="engine-income"><h3 class="detail-heading">${T('ei.title')} <small>${T('ei.sub',{t:clock(s.until)})}${d.engine_version&&d.engine_version.research_commit?esc(T('version.engine',{c:d.engine_version.research_commit})):''}</small></h3><ul class="state-lines">${lines.map(l=>`<li>${esc(l)}</li>`).join('')}</ul><div class="state-charts">${s.shown.map(([name,a,b])=>chart(d.points,a,b,TERM(name))).join('')}</div>${renderSources(d,timelines)}</section>`;
   }
   // APP-20: the section in a match without the engine data — the same blocks, each pointing at the reason above
   function renderEmpty(reason){
-    const block=(id,title)=>`<div class="source-block${id==='animals'?' animal-block':''}" data-section="${id}"><h4>${esc(title)}</h4><p class="section-why">위와 같은 이유로 없어요.</p></div>`;
-    return `<section class="state-curve engine-income" data-section="engine-income"><h3 class="detail-heading">자원별 누적 수입</h3><p class="section-why">${esc(reason)}</p><div class="income-sources">${block('food-sources','식량 출처')}${block('animals','동물별 먹은 양')}${block('gold-sources','금 출처')}</div></section>`;
+    const block=(id,title)=>`<div class="source-block${id==='animals'?' animal-block':''}" data-section="${id}"><h4>${esc(title)}</h4><p class="section-why">${T('ei.sameReason')}</p></div>`;
+    return `<section class="state-curve engine-income" data-section="engine-income"><h3 class="detail-heading">${T('ei.title')}</h3><p class="section-why">${esc(reason)}</p><div class="income-sources">${block('food-sources',T('ei.food'))}${block('animals',T('ei.animals'))}${block('gold-sources',T('ei.gold'))}</div></section>`;
   }
   const api={summary,render,renderEmpty,valid,sources,renderSources,started,animals,renderAnimals};if(typeof module==='object'&&module.exports)module.exports=api;else global.SSAPOEngineIncome=api;
 })(typeof window==='undefined'?globalThis:window);

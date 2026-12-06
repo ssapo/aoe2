@@ -14,7 +14,7 @@ const json=file=>unpack(JSON.parse(read(file)));
 async function loadSite(){
   const ctx=vm.createContext({console,URL,Intl,Date,Math,JSON,Promise,setTimeout,clearTimeout});
   ctx.window=ctx;ctx.globalThis=ctx;
-  for(const file of ['civ-info.js','field-control.js','state-curve.js','housing.js','engine-income.js','opening.js','ranked-benchmarks.js','civ-matchup.js','verdict.js'])
+  for(const file of ['i18n.js','civ-info.js','field-control.js','state-curve.js','housing.js','engine-income.js','opening.js','ranked-benchmarks.js','civ-matchup.js','verdict.js'])
     vm.runInContext(read(file),ctx,{filename:file});
   const ref=json('data/civ-reference.json');
   await ctx.SSAPOCivMatchup.load(()=>Promise.resolve({ok:true,json:()=>ref}));

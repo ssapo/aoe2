@@ -1,6 +1,9 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
+// APP-34: app.js code reads its screen text through t()/ageName() from site/i18n.js
+const I18N=require('../site/i18n.js');
+const i18n={t:I18N.t,ageName:I18N.age,I18N,english:()=>I18N.lang()==='en'};
 
 test('paging and field selection keep the flow tab and scroll position with one time control',()=>{
   const nodes=new Map();
@@ -19,7 +22,7 @@ test('paging and field selection keep the flow tab and scroll position with one 
   const track={...node(),getBoundingClientRect:()=>({left:100,width:400})};
   const root={querySelector:get,querySelectorAll:selector=>selector==='.review-tabs [role="tab"]'?tabs:selector==='[role="tabpanel"][id^="panel-"]'?panels:selector==='[data-field-track]'?[track]:selector==='[data-numbers]'?numberTabs:selector==='[data-number-panel]'?numberPanels:[]};
   const code=fs.readFileSync(path.join(__dirname,'../site/app.js'),'utf8');
-  const ctx=vm.createContext({root,window:{},document:{querySelector:()=>({open:true})},
+  const ctx=vm.createContext({...i18n,root,window:{},document:{querySelector:()=>({open:true})},
     label:String,esc:String,number:String,fmtTime:String,performance:{now:()=>0},
     splitTimeline:rows=>JSON.stringify(rows),timelineRows:events=>events,
     setInterval(){return 1;},clearInterval(){}});
@@ -60,7 +63,7 @@ test('paging and field selection keep the flow tab and scroll position with one 
 
 test('numbers separate observed age timings from production requests',()=>{
  const code=fs.readFileSync(path.join(__dirname,'../site/app.js'),'utf8');
- const ctx=vm.createContext({ageList:['봉건'],checkpoint:(m,a)=>m.age_checkpoints?.[a]||{},number:String,fmtTime:String,esc:String,why:t=>`<p class="section-why">${t}</p>`,compareTable:rows=>JSON.stringify(rows)});
+ const ctx=vm.createContext({...i18n,ageList:['봉건'],checkpoint:(m,a)=>m.age_checkpoints?.[a]||{},number:String,fmtTime:String,esc:String,why:t=>`<p class="section-why">${t}</p>`,compareTable:rows=>JSON.stringify(rows)});
  vm.runInContext(code.slice(code.indexOf('  function renderNumbersPanel('),code.indexOf('\n  function ',code.indexOf('  function renderNumbersPanel(')+10)),ctx);
  const side={checkpoints:[],phases:[],villager_command_gaps:[],military_requests:50,villager_requests:40};
  const html=ctx.renderNumbersPanel({own:side,opponent:side,personal_benchmarks:[]},{eapm:30,age_checkpoints:{봉건:{reached_seconds:600}}},{eapm:40},null);
@@ -92,7 +95,7 @@ test('sub-tabs keep the scroll place and the matchup card age tabs are left to t
   const lists={'.review-tabs [role="tab"]':tabs,'[role="tabpanel"][id^="panel-"]':panels,'[data-ageup]':ageTabs,'[data-age-panel]':agePanels,'[data-age]':cardNodes,'[data-review-stage]':stageTabs};
   const root={querySelector:get,querySelectorAll:selector=>lists[selector]||[]};
   const code=fs.readFileSync(path.join(__dirname,'../site/app.js'),'utf8');
-  const ctx=vm.createContext({root,window:{},document:{querySelector:()=>({open:true})},
+  const ctx=vm.createContext({...i18n,root,window:{},document:{querySelector:()=>({open:true})},
     label:String,esc:String,number:String,fmtTime:String,performance:{now:()=>0},findingSide:()=>'',
     splitTimeline:rows=>JSON.stringify(rows),timelineRows:events=>events,setInterval(){return 1;},clearInterval(){}});
   vm.runInContext(code.slice(code.indexOf('  function bindWorkspace('),code.indexOf('  function toast(')),ctx);

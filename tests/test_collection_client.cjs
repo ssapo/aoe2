@@ -74,7 +74,7 @@ test('the page has the bar and the five steps, and the script versions were rais
  const fs=require('node:fs'),path=require('node:path'),html=fs.readFileSync(path.join(__dirname,'../site/index.html'),'utf8');
  const box=html.match(/<section id="collection-feedback"[\s\S]*?<\/section>/)[0];
  assert.match(box,/id="collection-bar"[^>]*role="progressbar"[^>]*aria-valuemin="0"[^>]*aria-valuemax="100"/);
- assert.equal((box.match(/<li>/g)||[]).length,view('waking').steps.length);
+ assert.equal((box.match(/<li[ >]/g)||[]).length,view('waking').steps.length);
  for(const idName of ['collection-title','collection-elapsed','collection-percent','collection-steps','collection-hint','collection-dismiss'])assert(box.includes(`id="${idName}"`),idName);
  assert.match(html,/collection-client\.js\?v=20261205-progress/);assert.ok(Number(html.match(/app\.js\?v=(\d{8})/)?.[1])>=20261205,'app.js version raised since the progress bar');
 });
