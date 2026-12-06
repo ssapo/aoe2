@@ -432,7 +432,9 @@
   }
   function noAnalysis(m){
     const text={unavailable:'리플을 받지 못해 분석이 없어요.',parser_error:'리플을 분석하지 못했어요.'}[m.analysis_status];
-    return m.analysis_note||text||'아직 분석 전이에요. 다음 수집 때 분석돼요.';
+    // APP-32: a failed analysis also shows the recorded cause (from 12-06 on)
+    const cause=m.analysis_status==='parser_error'&&m.analysis_error?` 원인: ${m.analysis_error}`:m.analysis_status==='parser_error'?' 원인은 기록되지 않았어요(12-06 전 실패) — 다음 수집 때 한 번 더 시도해서 원인을 남겨요.':'';
+    return (m.analysis_note||text||'아직 분석 전이에요. 다음 수집 때 분석돼요.')+cause;
   }
   function civBadge(civ,side,random){
     const name=civNames[civ]||civ||'문명 확인 전';

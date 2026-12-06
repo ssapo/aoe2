@@ -94,7 +94,7 @@
  function of(match){
   const a=match?.analysis,result=RESULT[match?.result]||'결과 미확인',label=`${result} · 가장 큰 차이`;
   const reason=text=>({tone:'plain',kind:'none',short:text,text,label});
-  if(!a)return reason(match?.analysis_status==='unavailable'?'리플이 없어 결론 없음':'분석 전이라 결론 없음');
+  if(!a)return reason({unavailable:'리플이 없어 결론 없음',parser_error:'분석 실패라 결론 없음'}[match?.analysis_status]||'분석 전이라 결론 없음');
   const other=a.opponents?.length===1?a.opponents[0]:null,dur=Number(a.duration_game_seconds);
   if(!other)return reason('1대1 상대 기록이 없어 결론 없음');
   if(!(dur>0))return reason('경기 길이 기록이 없어 결론 없음');

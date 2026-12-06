@@ -37,6 +37,8 @@ test('ahead on the record but lost: says so instead of inventing a cause',()=>{
 test('short matches, no analysis and the engine part',()=>{
   assert.equal(V.of(match('win',side({},[]),side({},[]),{dur:373})).short,'6분 만에 끝남');
   assert.equal(V.of({result:'loss',analysis_status:'unavailable'}).short,'리플이 없어 결론 없음');
+  assert.equal(V.of({result:'loss',analysis_status:'parser_error'}).short,'분석 실패라 결론 없음');
+  assert.equal(V.of({result:'loss',analysis_status:'pending'}).short,'분석 전이라 결론 없음');
   assert.equal(V.feudal({}),'봉건 —');
   assert.equal(V.engine(match('win',side({},[]),side({},[]),{engine:373})),'엔진 재현 6:13까지');
   assert.equal(V.engine(match('win',side({},[]),side({},[]),{dur:373,engine:373})),'엔진 재현 끝까지');

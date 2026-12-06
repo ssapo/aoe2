@@ -8,6 +8,7 @@ import gzip
 import io
 import struct
 import json
+import sys
 import os
 from pathlib import Path
 import tempfile
@@ -786,7 +787,10 @@ def main():
                         spare -= 1
                     else:
                         budget -= 1
-        elif budget and has_time() and existing.get('attempts', 0) < 3:
+        # a parser_error from before 12-06 has no recorded cause: one more try records it (APP-32)
+        elif budget and has_time() and (existing.get('attempts', 0) < 3 or (
+                existing.get('analysis_status') == 'parser_error' and 'analysis_error' not in existing
+                and existing.get('attempts', 0) < 4)):
             budget -= 1
             row['attempts'] = existing.get('attempts', 0) + 1
             row['analysis_status'] = 'unavailable'
@@ -802,12 +806,15 @@ def main():
                     row['analysis'] = analyze_replay(raw, own_id)
                     row['analysis_status'] = 'complete'
                     break
-                except Exception:
+                except Exception as error:
                     row['analysis_status'] = 'parser_error'
+                    # APP-32: keep the cause (type and first words) so a failed match says why
+                    row['analysis_error'] = f'{type(error).__name__}: {str(error)[:160]}'.rstrip(': ')
+                    print(f'analysis failed {row["id"]}: {row["analysis_error"]}', file=sys.stderr)
             row['analysis_note'] = {'complete': '명령 기록 분석 완료', 'unavailable': '공개 리플을 확보하지 못했습니다.',
                                     'parser_error': '리플 형식이 현재 파서와 호환되지 않거나 분석에 실패했습니다.'}[row['analysis_status']]
         else:
-            row.update({k: existing[k] for k in ('analysis_status', 'attempts', 'analysis_note') if k in existing})
+            row.update({k: existing[k] for k in ('analysis_status', 'attempts', 'analysis_note', 'analysis_error') if k in existing})
         if row.get('analysis'):
             row['map'] = row['analysis']['map']
         old[row['id']] = row

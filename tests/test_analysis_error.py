@@ -1,0 +1,68 @@
+"""APP-32: a failed analysis keeps its cause, and an old failure without one gets one more try."""
+import json
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
+import collect  # noqa: E402
+
+
+class AnalysisErrorTests(unittest.TestCase):
+    def run_main(self, folder, previous, analyse):
+        output = Path(folder) / 'report.json'
+        if previous is not None:
+            output.write_text(json.dumps({'schema_version': 1, 'profile': {'id': 1234}, 'matches': previous}), encoding='utf-8')
+        listing = {'result': {'code': 0}, 'profiles': [], 'matchHistoryStats': [
+            {'id': 7, 'startgametime': 7, 'completiontime': 8,
+             'matchhistoryreportresults': [{'profile_id': 1234}, {'profile_id': 5}]}]}
+        saved, calls = [], []
+
+        def fetch(url, limit=None):
+            return json.dumps(listing).encode() if 'getRecentMatchHistory' in url else b'raw'
+
+        def analysed(raw, own_id):
+            calls.append(raw)
+            return analyse()
+
+        with patch.object(sys, 'argv', ['collect', '--profile-id', '1234', '--output', str(output), '--limit', '2']), \
+                patch.object(collect, 'fetch', side_effect=fetch), patch.object(collect, 'analyze_replay', side_effect=analysed), \
+                patch.object(collect, 'metadata', side_effect=lambda m, own, names: {'id': int(m['id']), 'started_at': m['startgametime'], 'players_count': 2}), \
+                patch.object(collect, 'replay_urls', return_value=['https://example.invalid/replay']), \
+                patch.object(collect, 'civ_choices'), patch.object(collect, 'replay_civilizations'), \
+                patch.object(collect, 'ranked_1v1'), \
+                patch.object(collect, 'write_report', side_effect=lambda path, data: saved.append(json.loads(json.dumps(data)))), \
+                patch.object(collect, 'print', create=True):
+            collect.main()
+        return {m['id']: m for m in saved[-1]['matches']}, calls
+
+    def fail(self):
+        raise ValueError('unexpected header')
+
+    def test_failure_records_its_cause(self):
+        with tempfile.TemporaryDirectory() as folder:
+            rows, calls = self.run_main(folder, None, self.fail)
+        self.assertEqual(rows[7]['analysis_status'], 'parser_error')
+        self.assertEqual(rows[7]['analysis_error'], 'ValueError: unexpected header')
+        self.assertEqual(len(calls), 1)
+
+    def test_old_failure_without_cause_gets_one_more_try(self):
+        old = [{'id': 7, 'started_at': 7, 'analysis_status': 'parser_error', 'attempts': 3, 'analysis_note': 'x'}]
+        with tempfile.TemporaryDirectory() as folder:
+            rows, calls = self.run_main(folder, old, self.fail)
+        self.assertEqual((rows[7]['attempts'], rows[7]['analysis_error']), (4, 'ValueError: unexpected header'))
+        self.assertEqual(len(calls), 1)
+
+    def test_failure_with_cause_is_not_tried_again(self):
+        old = [{'id': 7, 'started_at': 7, 'analysis_status': 'parser_error', 'attempts': 3, 'analysis_note': 'x',
+                'analysis_error': 'ValueError: unexpected header'}]
+        with tempfile.TemporaryDirectory() as folder:
+            rows, calls = self.run_main(folder, old, self.fail)
+        self.assertEqual(calls, [])
+        self.assertEqual(rows[7]['analysis_error'], 'ValueError: unexpected header')
+
+
+if __name__ == '__main__':
+    unittest.main()
