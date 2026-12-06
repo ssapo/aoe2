@@ -551,3 +551,5 @@ details.timeline-history[open]>summary{margin-bottom:10px}
 @media(max-width:600px){.match-opponent{font-size:11px}.match-verdict{font-size:11px;gap:1px 8px}.verdict-card strong{font-size:14px}}
 /* APP-34: language dropdown in the settings dialog */
 .lang-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.lang-row select{font:inherit;padding:4px 8px;border:1px solid var(--border);border-radius:6px;background:#fff;color:var(--ink)}
+/* APP-34: English age-box words are longer ("Neither went" ran 12px past its box at 375px) — let them wrap */
+html[lang=en] .highlight strong{white-space:normal;overflow-wrap:anywhere}
