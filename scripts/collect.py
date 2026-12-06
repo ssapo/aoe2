@@ -176,7 +176,7 @@ def fetch(url, limit=MAX_DOWNLOAD):
 
 
 NOT_A_REPLAY = '유효한 리플 파일이 아닙니다.'
-SERVER_NO_REPLAY = '게임 서버가 리플 파일 대신 오류 응답을 줬어요. 리플이 저장되지 않은 경기예요(분석기 문제 아님).'
+SERVER_NO_REPLAY = '게임 서버가 아직 리플 파일을 주지 않았어요(분석기 문제 아님). 다음 수집 때 다시 받아 봐요(8번까지).'
 
 
 def decode_replay(data):
@@ -794,7 +794,10 @@ def main():
         # a parser_error from before 12-06 has no recorded cause: one more try records it (APP-32)
         elif budget and has_time() and (existing.get('attempts', 0) < 3 or (
                 existing.get('analysis_status') == 'parser_error' and 'analysis_error' not in existing
-                and existing.get('attempts', 0) < 4)):
+                and existing.get('attempts', 0) < 4) or (
+                # APP-36: the server answered with no replay — often only for a while (#525469000 failed 4 times on
+                # 12-05/06, then the same address gave the 805 KB replay): keep asking, up to 8 tries in all
+                existing.get('analysis_error', '').endswith(NOT_A_REPLAY) and existing.get('attempts', 0) < 8)):
             budget -= 1
             row['attempts'] = existing.get('attempts', 0) + 1
             row['analysis_status'] = 'unavailable'

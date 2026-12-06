@@ -70,8 +70,15 @@ class AnalysisErrorTests(unittest.TestCase):
             rows, calls = self.run_main(folder, None, not_replay)
         self.assertEqual(rows[7]['analysis_status'], 'unavailable')
         self.assertEqual(rows[7]['analysis_note'], collect.SERVER_NO_REPLAY)
+        # an old row (parser_error, 4 tries) is asked again, and analysed once the server gives the replay
         old = [{'id': 7, 'started_at': 7, 'analysis_status': 'parser_error', 'attempts': 4, 'analysis_note': 'x',
                 'analysis_error': 'ValueError: ' + collect.NOT_A_REPLAY}]
+        with tempfile.TemporaryDirectory() as folder:
+            rows, calls = self.run_main(folder, old, lambda: {'map': 'Arabia'})
+        self.assertEqual(len(calls), 1)
+        self.assertEqual((rows[7]['analysis_status'], rows[7]['attempts']), ('complete', 5))
+        # after 8 tries it stops asking and stays 'no replay'
+        old[0]['attempts'] = 8
         with tempfile.TemporaryDirectory() as folder:
             rows, calls = self.run_main(folder, old, not_replay)
         self.assertEqual(calls, [])
