@@ -22,11 +22,12 @@ test('a win names a difference in my favour, not one against me',()=>{
   const v=V.of(m);
   assert.equal(v.kind,'age-missing');assert.equal(v.tone,'good');assert.equal(v.short,'나만 왕정');
 });
-test('the arrival gap and 15-minute villagers count only when big enough',()=>{
+test('the arrival gap counts only when big enough; villager counts never',()=>{
   const late=V.of(match('loss',side({봉건:700},[]),side({봉건:600},[]),{v:[40,50]}));
   assert.equal(late.kind,'age-time');assert.equal(late.short,'봉건 1분 40초 늦음');
+  // 15-minute villagers are not a reason (40% on 681 matches, 12-06)
   const eco=V.of(match('loss',side({봉건:600},[]),side({봉건:590},[]),{v:[40,50]}));
-  assert.equal(eco.kind,'villagers');assert.equal(eco.short,'15분 주민 40:50');
+  assert.equal(eco.kind,'even');
   const even=V.of(match('loss',side({봉건:600},[]),side({봉건:590},[]),{v:[45,50]}));
   assert.equal(even.kind,'even');assert.equal(even.short,'큰 차이 없음');
 });

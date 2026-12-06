@@ -1,8 +1,8 @@
 /* APP-30: one line that says what most set this match apart ("경기 한 줄 결론"), shown on top of the review
    and, short, on every match in the list (APP-31). It only reads recorded commands and arrivals: production
    commands per age (counted like the 병력 비교 box of civ-matchup.js: duplicates within 0.05 s dropped,
-   villagers/trade/fishing/transport/monks not army), age arrivals, villager commands by 15 minutes and the
-   match length. Fights, losses and what was alive are not in a replay, so it names the biggest recorded
+   villagers/trade/fishing/transport/monks not army), age arrivals and the match length
+   (each signal's hit rate on the published matches: `node scripts/verdict_check.cjs`). Fights, losses and what was alive are not in a replay, so it names the biggest recorded
    difference — never a cause it cannot see. Every match gets a line (a reason line when there is no data). */
 (function(root){
  'use strict';
@@ -42,7 +42,6 @@
   const best=spent.sort((x,y)=>y[1]-x[1]||y[0]-x[0])[0];
   return best&&best[1]>0?best[0]:null;
  }
- const villagersAt=(side,t)=>side?.checkpoints?.find?.(p=>p.seconds===t)?.villager_requests;
  // every recorded difference big enough to name; worse: true when it is against me
  function signals(a,other,dur){
   const mine=a.metrics||{},theirs=other.metrics||{},out=[];
@@ -87,10 +86,8 @@
    const age=AGE_KEY[best.x],late=best.d>0;
    add(late,50+Math.min(30,Math.abs(best.d)/10),`${age} ${gap(best.d)} ${late?'늦음':'빠름'}`,`${age} 도달이 상대보다 ${gap(best.d)} ${late?'늦었어요':'빨랐어요'} — 나 ${mmss(best.m)} · 상대 ${mmss(best.t)}`,'age-time');
   }
-  // villager production by 15 minutes (8 or more apart), in matches that ended within 20 minutes after that
-  const v=[villagersAt(a.review?.own,900),villagersAt(a.review?.opponent,900)];
-  if(dur>=900&&dur-900<=HORIZON&&v.every(Number.isFinite)&&Math.abs(v[0]-v[1])>=8)
-   add(v[0]<v[1],40,`15분 주민 ${v[0]}:${v[1]}`,`15분까지 주민 생산 명령이 나 ${v[0]} · 상대 ${v[1]} — ${v[0]<v[1]?'상대':'내'} 경제가 컸어요`,'villagers');
+  // (no 15-minute villager signal: checked on 681 published 1v1 matches on 12-06, the side with 8+ more villager
+  // commands by 15 minutes won only 40% — more villager commands is not a reason the record can show)
   // long matches (40 minutes or more): army commands in the last 15 minutes, 1.5 times or more apart
   if(dur>=LONG){
    const w=[dur-LATE,dur],n=[army(queue(mine),w),army(queue(theirs),w)];
@@ -118,8 +115,8 @@
   }
   if(dur<600)return {tone:'plain',kind:'short',short:`${Math.max(1,Math.round(dur/60))}분 만에 끝남`,text:`${mmss(dur)}에 끝난 짧은 경기라 시대·병력 차이가 쌓이기 전에 갈렸어요`,label};
   if(all[0])return {tone:'plain',kind:all[0].kind,short:all[0].short,text:all[0].text,label};
-  if(dur>=LONG)return {tone:'plain',kind:'long',short:`${Math.round(dur/60)}분 장기전 · 큰 차이 없음`,text:`${Math.round(dur/60)}분 넘게 이어진 긴 경기예요 — 초반 시대·주민 차이는 오래전 일이고, 마지막 15분 병력 명령도 비슷했어요. 교전·컨트롤은 리플 기록에 없어요`,label};
-  return {tone:'plain',kind:'even',short:'큰 차이 없음',text:'시대 도달·병력·주민 명령에서 큰 차이를 찾지 못했어요 — 교전·컨트롤은 리플 기록에 없어요',label};
+  if(dur>=LONG)return {tone:'plain',kind:'long',short:`${Math.round(dur/60)}분 장기전 · 큰 차이 없음`,text:`${Math.round(dur/60)}분 넘게 이어진 긴 경기예요 — 초반 시대 차이는 오래전 일이고, 마지막 15분 병력 명령도 비슷했어요. 교전·컨트롤은 리플 기록에 없어요`,label};
+  return {tone:'plain',kind:'even',short:'큰 차이 없음',text:'시대 도달·병력 명령에서 큰 차이를 찾지 못했어요 — 교전·컨트롤은 리플 기록에 없어요',label};
  }
  // the list line's other two parts: my Feudal arrival and how far the engine matched this match
  function feudal(match){
