@@ -110,7 +110,11 @@ def profile_id(value):
 
 def read_json(path, default):
     try:
-        return json.loads(path.read_text(encoding='utf-8'))
+        data = json.loads(path.read_text(encoding='utf-8'))
+        if path.name == 'report.json':
+            from report_pack import unpack_report
+            unpack_report(data)
+        return data
     except FileNotFoundError:
         return default
 
@@ -121,7 +125,9 @@ def write_json(path, data):
         # report.json files hold up to 200 analysed matches each; indented they passed GitHub's 100 MiB
         # file limit (profile 251265, 2026-11-26), so they are written compact
         if path.name == 'report.json':
-            json.dump(data, h, ensure_ascii=False, separators=(',', ':'), allow_nan=False)
+            # REPO-05: command_activity rows are packed (report_pack.py); the site unpacks them
+            from report_pack import pack_report
+            json.dump(pack_report(data), h, ensure_ascii=False, separators=(',', ':'), allow_nan=False)
         else:
             json.dump(data, h, ensure_ascii=False, indent=2, allow_nan=False)
         h.write('\n')

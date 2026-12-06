@@ -7,12 +7,14 @@ const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
 
 const site=path.join(__dirname,'../site');
 const read=file=>fs.readFileSync(path.join(site,file),'utf8');
-const json=file=>JSON.parse(read(file));
+// REPO-05: report.json files keep map commands packed; the site unpacks them on load
+const {unpack}=require('../site/report-store.js');
+const json=file=>unpack(JSON.parse(read(file)));
 
 async function loadSite(){
   const ctx=vm.createContext({console,URL,Intl,Date,Math,JSON,Promise,setTimeout,clearTimeout});
   ctx.window=ctx;ctx.globalThis=ctx;
-  for(const file of ['civ-info.js','field-control.js','state-curve.js','housing.js','engine-income.js','opening.js','ranked-benchmarks.js','civ-matchup.js'])
+  for(const file of ['civ-info.js','field-control.js','state-curve.js','housing.js','engine-income.js','opening.js','ranked-benchmarks.js','civ-matchup.js','verdict.js'])
     vm.runInContext(read(file),ctx,{filename:file});
   const ref=json('data/civ-reference.json');
   await ctx.SSAPOCivMatchup.load(()=>Promise.resolve({ok:true,json:()=>ref}));
@@ -22,7 +24,7 @@ async function loadSite(){
     const $=()=>null,esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     let report={profile:{id:26260702,name:'ssapo'},matches:[]},filter='all',visible=12,rankedData=null,selectedProfile=26260702,selectedName='ssapo',collectBusy=false;
     ${body}
-    globalThis.__app={workspaceHtml,setReport:r=>{report=r;},setRanked:d=>{rankedData=d;},renderMatches:null};
+    globalThis.__app={workspaceHtml,verdictLine,setReport:r=>{report=r;},setRanked:d=>{rankedData=d;},renderMatches:null};
   `,ctx,{filename:'app.js'});
   ctx.__app.setRanked(json('data/ranked-benchmarks.json'));
   return ctx;
@@ -60,7 +62,7 @@ test('every match draws the same sections in the same order (APP-20)',async()=>{
   const [first,list]=lists[0];
   for(const [name,other] of lists.slice(1))assert.deepEqual(other,list,`${name} vs ${first}`);
   // the parts the user named are among them, in this order
-  const must=['housing','age-gaps','ranked-quick','practice','openings','findings','matchup','mc-decided','mc-flow','mc-army','mc-armybox','mc-prods','mc-pairs',
+  const must=['verdict','housing','age-gaps','ranked-quick','practice','openings','findings','matchup','mc-decided','mc-flow','mc-army','mc-armybox','mc-prods','mc-pairs',
     'mc-upgrades','mc-avoid','mc-threat','mc-counter','mc-gap','mc-calc','mc-more','basics','ranked','state-curve','engine-income','numbers','ageup','production','field-activity','map','field-stats','history'];
   let at=-1;
   for(const id of must){const i=list.indexOf(id,at+1);assert.ok(i>at,`${id} after position ${at}`);at=i;}
@@ -96,4 +98,18 @@ test('empty parts say why in their own place',async()=>{
   assert.match(engine,/data-section="engine-income"[^>]*><h3 class="detail-heading">자원별 누적 수입 <small>/);
   assert.match(engine,/data-section="animals"/);
   assert.match(html(cases[1][1]),/예전 분석\(개정 \d+\)/);
+});
+
+// APP-30/31: the one-line conclusion is on top of every match and in every list card; without data it says why
+test('every match has a one-line conclusion and a list line',async()=>{
+  const ctx=await loadSite();
+  for(const [name,m] of cases){
+    ctx.__app.setReport({profile:{id:26260702,name:'ssapo'},matches:[m]});
+    const html=ctx.__app.workspaceHtml(m),body=html.slice(html.indexOf('id="panel-summary"'));
+    assert.match(body,/^[^>]*><section class="verdict-card verdict-(good|bad|plain)" data-section="verdict"><span class="verdict-label">(승리|패배|결과 미확인) · 가장 큰 차이<\/span><strong>[^<]+<\/strong>/,name);
+    const line=ctx.__app.verdictLine(m);
+    assert.match(line,/^<span class="match-verdict verdict-\w+"><span>봉건 [^<]+<\/span><b>[^<]+<\/b><span>엔진 재현 [^<]+<\/span><\/span>$/,name);
+    assert.doesNotMatch(line+html,/undefined|NaN/,name);
+  }
+  assert.match(ctx.__app.verdictLine(cases[0][1]),/결론 없음/);
 });

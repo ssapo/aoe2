@@ -472,11 +472,23 @@
       list.innerHTML=matches.slice(0,visible).map(m=>{
         const opponent=(m.players||[]).filter(p=>!p.is_self).map(p=>p.name).join(', ');
         const status=Object.hasOwn(labels,m.analysis_status)?m.analysis_status:'pending';
-        return `<button class="match" data-match="${Number(m.id)}" aria-label="${esc(m.map)} ${m.result==='win'?'승리':m.result==='loss'?'패배':'결과 미확인'} 경기 복기"><span class="result ${m.result==='loss'?'loss':m.result==='win'?'':'unknown'}">${m.result==='win'?'W':m.result==='loss'?'L':'?'}</span><span class="match-info"><h3>${kindBadge(m)}${esc(m.map)}${window.SSAPOHousing?.badge(m.analysis?.housing)||''}</h3>${matchCivs(m)}<span class="match-opponent">vs ${esc(opponent||'상대 정보 없음')}${rankedText(m)?` <span class="ranked-elo">${rankedText(m)}</span>`:''} · ${esc(date(m.started_at))} <small class="match-id">#${Number(m.id)}</small></span></span><span class="match-right"><span class="rating" title="경기 전 → 경기 후">${number(m.rating_before)} → ${number(m.rating_after)}</span><span class="tag ${status}">${labels[status]}</span></span></button>`;
+        return `<button class="match" data-match="${Number(m.id)}" aria-label="${esc(m.map)} ${m.result==='win'?'승리':m.result==='loss'?'패배':'결과 미확인'} 경기 복기"><span class="result ${m.result==='loss'?'loss':m.result==='win'?'':'unknown'}">${m.result==='win'?'W':m.result==='loss'?'L':'?'}</span><span class="match-info"><h3>${kindBadge(m)}${esc(m.map)}${window.SSAPOHousing?.badge(m.analysis?.housing)||''}</h3>${matchCivs(m)}<span class="match-opponent">vs ${esc(opponent||'상대 정보 없음')}${rankedText(m)?` <span class="ranked-elo">${rankedText(m)}</span>`:''} · ${esc(date(m.started_at))} <small class="match-id">#${Number(m.id)}</small></span>${verdictLine(m)}</span><span class="match-right"><span class="rating" title="경기 전 → 경기 후">${number(m.rating_before)} → ${number(m.rating_after)}</span><span class="tag ${status}">${labels[status]}</span></span></button>`;
       }).join('');
       list.querySelectorAll('[data-match]').forEach(b=>b.addEventListener('click',()=>openMatch(Number(b.dataset.match))));
     }
     $('#pagination').hidden=matches.length<=visible;
+  }
+  // APP-31: every list card says, in one line, my Feudal arrival · the biggest recorded difference · how far the
+  // engine matched (site/verdict.js); a match without analysis says why instead
+  function verdictLine(m){
+    const V=window.SSAPOVerdict;if(!V)return '';
+    const v=V.of(m);
+    return `<span class="match-verdict verdict-${v.tone}"><span>${esc(V.feudal(m))}</span><b>${esc(v.short)}</b><span>${esc(V.engine(m))}</span></span>`;
+  }
+  // APP-30: the one-line conclusion on top of the 복기 tab, in every match
+  function verdictCard(m){
+    const v=window.SSAPOVerdict?.of(m);if(!v)return '';
+    return `<section class="verdict-card verdict-${v.tone}" data-section="verdict"><span class="verdict-label">${esc(v.label)}</span><strong>${esc(v.text)}</strong><small>명령·도달 기록 기준이에요. 교전·손실은 리플에 없어서 원인을 단정하진 않아요.</small></section>`;
   }
   function openSettings() {
     $('#settings-profile').textContent=`${report.profile?.name||selectedName} · ID ${selectedProfile} · 1v1`;
@@ -656,7 +668,7 @@
     const matchup=window.SSAPOCivMatchup?.mount(a?.civilization||m.civilization,other?.civilization||(m.players||[]).find(p=>!p.is_self)?.civilization,a?{duration:a.duration_game_seconds,mine:a.metrics,theirs:other?.metrics,result:m.result}:null)||'';
     const tabs=[['summary','복기'],['numbers','수치'],['ages','시대업'],['production','생산·연구'],['timeline','경기 흐름']];
     return header+`<nav class="review-tabs" role="tablist" aria-label="경기 분석 항목">${tabs.map(([id,title],i)=>`<button role="tab" id="tab-${id}" aria-controls="panel-${id}" aria-selected="${i===0}" tabindex="${i===0?0:-1}" data-panel="${id}">${title}</button>`).join('')}</nav><div class="review-body">`
-      +`<section id="panel-summary" role="tabpanel" aria-labelledby="tab-summary" tabindex="0">${H?.section(a?.housing,housingWhy)||''}${ageGaps(mine,theirs,none)}${R?.render(ranked,true,none)||''}${renderReview(m,none)}${matchup}${renderBasics(mine,theirs,other)}</section>`
+      +`<section id="panel-summary" role="tabpanel" aria-labelledby="tab-summary" tabindex="0">${verdictCard(m)}${H?.section(a?.housing,housingWhy)||''}${ageGaps(mine,theirs,none)}${R?.render(ranked,true,none)||''}${renderReview(m,none)}${matchup}${renderBasics(mine,theirs,other)}</section>`
       +`<section id="panel-numbers" role="tabpanel" aria-labelledby="tab-numbers" tabindex="0" hidden>${R?.render(ranked,false,none)||''}${curve||emptySection('state-curve','state-curve','자원 흐름',none||curveWhy(a))}${income||window.SSAPOEngineIncome?.renderEmpty(none||incomeWhy(a))||''}${renderNumbersPanel(a?.review,mine,theirs,other,none||`예전 분석(개정 ${revOf(a)||'?'})이라 수치 비교가 없어요. 다시 분석되면 나와요.`)}</section>`
       +`<section id="panel-ages" role="tabpanel" aria-labelledby="tab-ages" tabindex="0" hidden>${renderAgePanel(mine,theirs,other,ranked,a?.housing,none,a)}</section>`
       +`<section id="panel-production" role="tabpanel" aria-labelledby="tab-production" tabindex="0" hidden>${renderProductionPanel()}</section>`
@@ -687,7 +699,7 @@
     const rankedJob=loadRankedBenchmarks();
     $('#refresh').disabled=true;
     try {
-      if(window.SSAPO_BOOTSTRAP&&id===26260702){await rankedJob;if(id!==selectedProfile)return false;report=structuredClone(window.SSAPO_BOOTSTRAP);render();return true;}
+      if(window.SSAPO_BOOTSTRAP&&id===26260702){await rankedJob;if(id!==selectedProfile)return false;report=Stored.unpack(structuredClone(window.SSAPO_BOOTSTRAP));render();return true;}
       const savedJob=reportStore.get(id);
       const response=await fetch(`${dataPath(id,'report.json')}?t=${Date.now()}`,{cache:'no-store'});
       if(id!==selectedProfile)return false;
@@ -787,7 +799,7 @@
       const id=selectedProfile,saved=await reportStore.get(id);
       if(id!==selectedProfile)return;
       // keep every match already shown or saved; the direct collection only adds or upgrades matches (APP-18)
-      const merged=Stored.merge(id,incoming,liveReports.get(id),report,saved)||incoming;
+      const merged=Stored.merge(id,incoming,liveReports.get(id),report,saved)||Stored.unpack(incoming);
       liveReports.set(id,merged);report=merged;selectedName=merged.profile.name||selectedName;render();
       await reportStore.put(merged);
     }

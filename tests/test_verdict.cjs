@@ -1,0 +1,44 @@
+// APP-30: site/verdict.js picks the biggest recorded difference that agrees with the result
+const {test}=require('node:test'),assert=require('node:assert/strict');
+const V=require('../site/verdict.js');
+const q=(seconds,label,amount=1)=>({seconds,kind:'QUEUE',label,amount});
+const side=(reach,timeline,villagers)=>({metrics:{age_checkpoints:Object.fromEntries(Object.entries(reach).map(([k,v])=>[k,{reached_seconds:v}])),full_timeline:timeline},checkpoints:villagers});
+function match(result,mine,theirs,{dur=1800,v=[null,null],engine}={}){
+  const cp=n=>n==null?[]:[{seconds:900,villager_requests:n}];
+  return {result,analysis_status:'complete',analysis:{duration_game_seconds:dur,metrics:mine.metrics,opponents:[{metrics:theirs.metrics}],
+    review:{own:{checkpoints:cp(v[0])},opponent:{checkpoints:cp(v[1])}},...(engine?{engine_income:{verified_until_seconds:engine}}:{})}};
+}
+const army=(from,n,label='Knight')=>Array.from({length:n},(_,i)=>q(from+i*5,label));
+test('a loss with no army in the deciding age names that gap',()=>{
+  const m=match('loss',side({봉건:600,성주:960},[...army(700,1),q(1000,'Villager',5)]),side({봉건:610,성주:980},army(1000,20)));
+  const v=V.of(m);
+  assert.equal(v.kind,'army-gap');assert.equal(v.tone,'bad');assert.equal(v.short,'성주 병력 공백');
+  assert.match(v.text,/성주시대에 내 병력이 거의 없었어요 — 군사 생산 명령 나 0 · 상대 20/);
+  assert.equal(V.feudal(m),'봉건 10:00');
+});
+test('a win names a difference in my favour, not one against me',()=>{
+  // I was 70 s late to Castle but the opponent never reached Imperial
+  const m=match('win',side({봉건:600,성주:1000,왕정:1700},army(1000,10)),side({봉건:600,성주:930},army(930,10)),{dur:2100});
+  const v=V.of(m);
+  assert.equal(v.kind,'age-missing');assert.equal(v.tone,'good');assert.equal(v.short,'나만 왕정');
+});
+test('the arrival gap and 15-minute villagers count only when big enough',()=>{
+  const late=V.of(match('loss',side({봉건:700},[]),side({봉건:600},[]),{v:[40,50]}));
+  assert.equal(late.kind,'age-time');assert.equal(late.short,'봉건 1분 40초 늦음');
+  const eco=V.of(match('loss',side({봉건:600},[]),side({봉건:590},[]),{v:[40,50]}));
+  assert.equal(eco.kind,'villagers');assert.equal(eco.short,'15분 주민 40:50');
+  const even=V.of(match('loss',side({봉건:600},[]),side({봉건:590},[]),{v:[45,50]}));
+  assert.equal(even.kind,'even');assert.equal(even.short,'큰 차이 없음');
+});
+test('ahead on the record but lost: says so instead of inventing a cause',()=>{
+  const v=V.of(match('loss',side({봉건:500},[]),side({봉건:620},[])));
+  assert.equal(v.tone,'plain');assert.equal(v.short,'봉건 2분 빠름에도 패배');assert.match(v.text,/그런데도 진 경기예요/);
+});
+test('short matches, no analysis and the engine part',()=>{
+  assert.equal(V.of(match('win',side({},[]),side({},[]),{dur:373})).short,'6분 만에 끝남');
+  assert.equal(V.of({result:'loss',analysis_status:'unavailable'}).short,'리플이 없어 결론 없음');
+  assert.equal(V.feudal({}),'봉건 —');
+  assert.equal(V.engine(match('win',side({},[]),side({},[]),{engine:373})),'엔진 재현 6:13까지');
+  assert.equal(V.engine(match('win',side({},[]),side({},[]),{dur:373,engine:373})),'엔진 재현 끝까지');
+  assert.equal(V.engine({analysis:{}}),'엔진 재현 없음');
+});

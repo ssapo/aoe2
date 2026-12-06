@@ -1,5 +1,5 @@
 const {test}=require('node:test'),assert=require('node:assert/strict');
-const {createStore,newest,merge,signature,valid}=require('../site/report-store.js');
+const {createStore,newest,merge,signature,valid,unpack}=require('../site/report-store.js');
 const rep=(id,at,n=1)=>({schema_version:1,profile:{id},last_checked_at:at,matches:Array.from({length:n},(_,i)=>({id:i}))});
 function fakeIdb(){
  const data=new Map();let opened=0;
@@ -73,4 +73,23 @@ test('signature changes only when matches or the check time change',()=>{
  assert.equal(signature(a),signature(structuredClone(a)));
  assert.notEqual(signature(a),signature(full(5,'2026-11-10T01:00:00Z',[m(1,1,30)])));
  assert.notEqual(signature(a),signature(null));
+});
+
+// REPO-05: the collector writes map commands packed (scripts/report_pack.py); every way in unpacks them
+const packedReport=()=>({schema_version:1,profile:{id:7},last_checked_at:'2026-12-06T00:00:00Z',matches:[{id:1,analysis:{map_view:{size:120,command_activity_packed:{
+ format:1,keys:['x','y','seconds','side','kind','selected_count','group','units','units_unknown'],table:['mine','MOVE',{Archer:2},'theirs'],
+ rows:[[1+2+4+8+16+32+128,1,2,3,0,1,null,2],[1+2+4+8+16+32+64,4,5,6,3,1,7,9]]}}}}]});
+test('packed map commands come back as the same rows, null and missing keys included',()=>{
+ const r=unpack(packedReport()),view=r.matches[0].analysis.map_view;
+ assert.deepEqual(view.command_activity,[
+  {x:1,y:2,seconds:3,side:'mine',kind:'MOVE',selected_count:null,units:{Archer:2}},
+  {x:4,y:5,seconds:6,side:'theirs',kind:'MOVE',selected_count:7,group:9}]);
+ assert.equal('command_activity_packed' in view,false);
+ assert.deepEqual(unpack(structuredClone(r)),r,'unpacking twice changes nothing');
+});
+test('merge unpacks every report it is given, also a single one',()=>{
+ assert.ok(Array.isArray(merge(7,packedReport()).matches[0].analysis.map_view.command_activity));
+ const other={...packedReport(),last_checked_at:'2026-12-07T00:00:00Z',matches:[{id:2}]};
+ const m=merge(7,packedReport(),other);
+ assert.equal(m.matches.find(x=>x.id===1).analysis.map_view.command_activity.length,2);
 });

@@ -4,6 +4,25 @@
  'use strict';
  const DB='ssapo-aoe2',STORE='reports';
  const time=r=>Date.parse(r?.last_checked_at)||0;
+ // REPO-05: report.json stores map_view.command_activity packed (scripts/report_pack.py): one key list, one
+ // table of repeated values (side, kind, selected units) and per row a bitmask of the keys it has + its values.
+ // Unpacked in place, once; a report without packed rows is left as it is.
+ const TABLE_KEYS=new Set(['side','kind','units']);
+ function unpackRows(p){
+  const keys=p.keys,table=p.table;
+  return p.rows.map(raw=>{
+   const row={};let i=1;
+   keys.forEach((key,bit)=>{if(raw[0]&(2**bit)){const v=raw[i++];row[key]=TABLE_KEYS.has(key)?table[v]:v;}});
+   return row;
+  });
+ }
+ function unpack(report){
+  for(const m of Array.isArray(report?.matches)?report.matches:[]){
+   const view=m?.analysis?.map_view,p=view?.command_activity_packed;
+   if(p&&p.format===1&&Array.isArray(p.keys)&&Array.isArray(p.rows)){view.command_activity=unpackRows(p);delete view.command_activity_packed;}
+  }
+  return report;
+ }
  const valid=(r,id)=>!!(r&&r.schema_version===1&&Array.isArray(r.matches)&&r.profile?.id===id);
  // The newest valid report; on a tie the earlier candidate wins (pass the published one first).
  function newest(id,...reports){
@@ -26,7 +45,7 @@
   return a.order<b.order;
  }
  function merge(id,...reports){
-  const list=reports.filter(r=>valid(r,id));
+  const list=reports.filter(r=>valid(r,id)).map(unpack);
   if(list.length<2)return list[0]||null;
   const byId=new Map();
   list.forEach((r,order)=>{
@@ -67,6 +86,6 @@
    async put(report){try{await run('readwrite',s=>s.put(report,report.profile.id));return true;}catch(e){return false;}}
   };
  }
- const api={createStore,newest,merge,signature,valid,time};
+ const api={createStore,newest,merge,signature,valid,time,unpack};
  if(typeof module==='object'&&module.exports)module.exports=api;else root.SSAPOReportStore=api;
 })(typeof window==='undefined'?globalThis:window);

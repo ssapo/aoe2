@@ -19,7 +19,7 @@ test('map corners and asymmetric coordinates retain orientation',()=>{
  assert.deepEqual(project(0,0,120),{x:0,y:210});assert.deepEqual(project(120,120,120),{x:720,y:210});assert.deepEqual(project(31,49,120),{x:240,y:237});
 });
 test('renderer can draw actual sample data and focus either base',()=>{
- const report=require('../site/data/report.json');const a=report.matches.find(m=>m.analysis?.map_view)?.analysis;if(!a)return;
+ const report=require('../site/report-store.js').unpack(require('../site/data/report.json'));const a=report.matches.find(m=>m.analysis?.map_view)?.analysis;if(!a)return;
  const ctx=new Proxy({},{get:(o,key)=>o[key]||(()=>{}),set:(o,k,v)=>(o[k]=v,true)});
  global.document={createElement:()=>({getContext:()=>ctx})};
  const canvas={getContext:()=>ctx,addEventListener(){}};
@@ -58,7 +58,7 @@ test('clicks pick the nearest marker and cycle through markers stacked on it',()
  assert.equal(pickHit(hits,100,100,'c').hit.key,'d');
 });
 test('zoomed base view draws no wall text, no overlapping labels, and keeps every marker selectable',()=>{
- const report=require('../site/data/report.json');
+ const report=require('../site/report-store.js').unpack(require('../site/data/report.json'));
  const samples=report.matches.filter(m=>m.analysis?.map_view?.initial_buildings?.length);if(!samples.length)return;
  const walled=samples.find(m=>m.analysis.map_view.initial_buildings.some(e=>isWallPiece(e.label)));
  for(const match of [samples[0],walled].filter(Boolean))for(const width of [720,330]){
@@ -99,7 +99,7 @@ test('known footprints become tile-aligned diamonds and unknown buildings keep t
  assert.deepEqual(markerShape('House',1,4),{diamond:true,tiles:2,hw:6,hh:3});
  assert.deepEqual(markerShape('Yurt E',1,7),{diamond:false,tiles:null,hw:5,hh:5});
  // The recorded centres agree with the table: even sizes on whole tiles, odd sizes on half tiles.
- const report=require('../site/data/report.json');
+ const report=require('../site/report-store.js').unpack(require('../site/data/report.json'));
  for(const m of report.matches){const a=m.analysis;if(!a?.map_view)continue;
   for(const e of [...a.map_view.initial_buildings,...[a.metrics,...a.opponents.map(p=>p.metrics)].flatMap(p=>p.full_timeline.filter(e=>e.kind==='BUILD'))]){
    const tiles=footprint(e.label);if(!tiles||!Number.isFinite(e.x))continue;
