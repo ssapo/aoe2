@@ -44,3 +44,14 @@ test('short matches, no analysis and the engine part',()=>{
   assert.equal(V.engine(match('win',side({},[]),side({},[]),{dur:373,engine:373})),'엔진 재현 끝까지');
   assert.equal(V.engine({analysis:{}}),'엔진 재현 없음');
 });
+
+// APP-33 (user 12-06): a 124-minute Britons–Slavs win was put down to reaching Imperial 4:39 earlier at 27 minutes
+test('an early arrival gap does not explain a long match; its last 15 minutes do',()=>{
+  const reach={봉건:600,성주:900,왕정:1660},late={봉건:600,성주:900,왕정:1940};
+  const even=V.of(match('win',side(reach,army(1700,40)),side(late,army(1950,40)),{dur:7440,v:[45,60]}));
+  assert.equal(even.kind,'long');assert.equal(even.short,'124분 장기전 · 큰 차이 없음');
+  const last=V.of(match('win',side(reach,[...army(1700,40),...army(6800,30,'Pikeman')]),side(late,[...army(1950,40),...army(6800,10,'Pikeman')]),{dur:7440}));
+  assert.equal(last.kind,'late-army');assert.equal(last.short,'마지막 15분 병력 30:10');assert.equal(last.tone,'good');
+  // the same gap 10 minutes before the end still counts
+  assert.equal(V.of(match('win',side(reach,[]),side(late,[]),{dur:2400})).kind,'age-time');
+});

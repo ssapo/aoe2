@@ -10,6 +10,8 @@
  const NON_MIL=new Set(['Villager','Trade Cart','Trade Cog','Fishing Ship','Transport Ship','Monk','Missionary']);
  // the same thresholds as civ-matchup.js GAP (APP-19)
  const GAP={few:2,many:5,ratio:0.25,small:10,minSpan:120};
+ // APP-33: a difference counts only while it is near enough to the end; long matches look at their last 15 minutes
+ const HORIZON=1200,LONG=2400,LATE=900;
  const mmss=s=>Number.isFinite(s)?`${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,'0')}`:'—';
  const gap=s=>{s=Math.round(Math.abs(s));return s<60?`${s}초`:s%60?`${Math.floor(s/60)}분 ${s%60}초`:`${s/60}분`;};
  const reachOf=(m,a)=>{const v=m?.age_checkpoints?.[AGE_KEY[a]]?.reached_seconds;return Number.isFinite(v)?v:null;};
@@ -72,21 +74,29 @@
      add(null,20,`${age} 양쪽 병력 거의 없음`,`이 경기를 가른 ${age}시대엔 양쪽 모두 병력이 거의 없었어요 — ${counts}`,'army-both');
    }
   }
-  // the biggest arrival gap among ages both reached (60 s or more)
+  // the biggest arrival gap among ages both reached (60 s or more) — only while it is still recent: an arrival
+  // gap more than 20 minutes before the end did not decide the match (user 12-06: a 124-minute Britons–Slavs
+  // game was put down to Imperial 4:39 earlier, at 27 minutes)
   let best=null;
   for(const x of AGES){
    const m=reach.mine[x],t=reach.theirs[x];
-   if(m==null||t==null)continue;
+   if(m==null||t==null||dur-Math.max(m,t)>HORIZON)continue;
    if(!best||Math.abs(m-t)>Math.abs(best.d))best={x,d:m-t,m,t};
   }
   if(best&&Math.abs(best.d)>=60){
    const age=AGE_KEY[best.x],late=best.d>0;
    add(late,50+Math.min(30,Math.abs(best.d)/10),`${age} ${gap(best.d)} ${late?'늦음':'빠름'}`,`${age} 도달이 상대보다 ${gap(best.d)} ${late?'늦었어요':'빨랐어요'} — 나 ${mmss(best.m)} · 상대 ${mmss(best.t)}`,'age-time');
   }
-  // villager production by 15 minutes (8 or more apart)
+  // villager production by 15 minutes (8 or more apart), in matches that ended within 20 minutes after that
   const v=[villagersAt(a.review?.own,900),villagersAt(a.review?.opponent,900)];
-  if(dur>=900&&v.every(Number.isFinite)&&Math.abs(v[0]-v[1])>=8)
+  if(dur>=900&&dur-900<=HORIZON&&v.every(Number.isFinite)&&Math.abs(v[0]-v[1])>=8)
    add(v[0]<v[1],40,`15분 주민 ${v[0]}:${v[1]}`,`15분까지 주민 생산 명령이 나 ${v[0]} · 상대 ${v[1]} — ${v[0]<v[1]?'상대':'내'} 경제가 컸어요`,'villagers');
+  // long matches (40 minutes or more): army commands in the last 15 minutes, 1.5 times or more apart
+  if(dur>=LONG){
+   const w=[dur-LATE,dur],n=[army(queue(mine),w),army(queue(theirs),w)];
+   if(Math.max(...n)>=20&&Math.max(...n)>=1.5*Math.min(...n))
+    add(n[0]<n[1],60,`마지막 15분 병력 ${n[0]}:${n[1]}`,`마지막 15분 동안 ${n[0]<n[1]?'상대':'내'} 군사 생산 명령이 더 많았어요 — 나 ${n[0]} · 상대 ${n[1]}`,'late-army');
+  }
   return out.sort((x,y)=>y.weight-x.weight);
  }
  const RESULT={win:'승리',loss:'패배'};
@@ -108,6 +118,7 @@
   }
   if(dur<600)return {tone:'plain',kind:'short',short:`${Math.max(1,Math.round(dur/60))}분 만에 끝남`,text:`${mmss(dur)}에 끝난 짧은 경기라 시대·병력 차이가 쌓이기 전에 갈렸어요`,label};
   if(all[0])return {tone:'plain',kind:all[0].kind,short:all[0].short,text:all[0].text,label};
+  if(dur>=LONG)return {tone:'plain',kind:'long',short:`${Math.round(dur/60)}분 장기전 · 큰 차이 없음`,text:`${Math.round(dur/60)}분 넘게 이어진 긴 경기예요 — 초반 시대·주민 차이는 오래전 일이고, 마지막 15분 병력 명령도 비슷했어요. 교전·컨트롤은 리플 기록에 없어요`,label};
   return {tone:'plain',kind:'even',short:'큰 차이 없음',text:'시대 도달·병력·주민 명령에서 큰 차이를 찾지 못했어요 — 교전·컨트롤은 리플 기록에 없어요',label};
  }
  // the list line's other two parts: my Feudal arrival and how far the engine matched this match
