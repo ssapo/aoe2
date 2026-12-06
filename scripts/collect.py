@@ -175,6 +175,10 @@ def fetch(url, limit=MAX_DOWNLOAD):
             time.sleep(1 + attempt)
 
 
+NOT_A_REPLAY = '유효한 리플 파일이 아닙니다.'
+SERVER_NO_REPLAY = '게임 서버가 리플 파일 대신 오류 응답을 줬어요. 리플이 저장되지 않은 경기예요(분석기 문제 아님).'
+
+
 def decode_replay(data):
     if data.startswith(b'\x1f\x8b'):
         with gzip.GzipFile(fileobj=io.BytesIO(data)) as h:
@@ -187,7 +191,7 @@ def decode_replay(data):
             with archive.open(entries[0]) as h:
                 data = h.read(MAX_REPLAY + 1)
     if len(data) > MAX_REPLAY or len(data) < 20 or data.lstrip().startswith((b'<', b'{')):
-        raise ValueError('유효한 리플 파일이 아닙니다.')
+        raise ValueError(NOT_A_REPLAY)
     return data
 
 
@@ -811,10 +815,17 @@ def main():
                     # APP-32: keep the cause (type and first words) so a failed match says why
                     row['analysis_error'] = f'{type(error).__name__}: {str(error)[:160]}'.rstrip(': ')
                     print(f'analysis failed {row["id"]}: {row["analysis_error"]}', file=sys.stderr)
-            row['analysis_note'] = {'complete': '명령 기록 분석 완료', 'unavailable': '공개 리플을 확보하지 못했습니다.',
+                    if str(error) == NOT_A_REPLAY:
+                        # APP-36: the server sent an error page instead of a replay — no replay, not a parser failure
+                        row['analysis_status'] = 'unavailable'
+            row['analysis_note'] = {'complete': '명령 기록 분석 완료',
+                                    'unavailable': SERVER_NO_REPLAY if row.get('analysis_error', '').endswith(NOT_A_REPLAY) else '공개 리플을 확보하지 못했습니다.',
                                     'parser_error': '리플 형식이 현재 파서와 호환되지 않거나 분석에 실패했습니다.'}[row['analysis_status']]
         else:
             row.update({k: existing[k] for k in ('analysis_status', 'attempts', 'analysis_note', 'analysis_error') if k in existing})
+            # APP-36: rows saved as parser_error before 12-06 whose cause was the server's non-replay answer
+            if row.get('analysis_status') == 'parser_error' and row.get('analysis_error', '').endswith(NOT_A_REPLAY):
+                row['analysis_status'], row['analysis_note'] = 'unavailable', SERVER_NO_REPLAY
         if row.get('analysis'):
             row['map'] = row['analysis']['map']
         old[row['id']] = row

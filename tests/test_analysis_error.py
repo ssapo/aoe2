@@ -63,6 +63,20 @@ class AnalysisErrorTests(unittest.TestCase):
         self.assertEqual(calls, [])
         self.assertEqual(rows[7]['analysis_error'], 'ValueError: unexpected header')
 
+    def test_server_error_page_is_no_replay_not_a_parser_failure(self):
+        def not_replay():
+            raise ValueError(collect.NOT_A_REPLAY)
+        with tempfile.TemporaryDirectory() as folder:
+            rows, calls = self.run_main(folder, None, not_replay)
+        self.assertEqual(rows[7]['analysis_status'], 'unavailable')
+        self.assertEqual(rows[7]['analysis_note'], collect.SERVER_NO_REPLAY)
+        old = [{'id': 7, 'started_at': 7, 'analysis_status': 'parser_error', 'attempts': 4, 'analysis_note': 'x',
+                'analysis_error': 'ValueError: ' + collect.NOT_A_REPLAY}]
+        with tempfile.TemporaryDirectory() as folder:
+            rows, calls = self.run_main(folder, old, not_replay)
+        self.assertEqual(calls, [])
+        self.assertEqual((rows[7]['analysis_status'], rows[7]['analysis_note']), ('unavailable', collect.SERVER_NO_REPLAY))
+
 
 if __name__ == '__main__':
     unittest.main()
