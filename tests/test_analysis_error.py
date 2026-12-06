@@ -84,6 +84,13 @@ class AnalysisErrorTests(unittest.TestCase):
         self.assertEqual(calls, [])
         self.assertEqual((rows[7]['analysis_status'], rows[7]['analysis_note']), ('unavailable', collect.SERVER_NO_REPLAY))
 
+    def test_non_replay_answer_is_described(self):
+        for body, says in ((b'{"error":"not found"}', '(응답 21바이트: {"error":"not found"})'), (b'short', '(응답 5바이트)')):
+            with self.assertRaises(ValueError) as caught:
+                collect.decode_replay(body)
+            self.assertTrue(str(caught.exception).startswith(collect.NOT_A_REPLAY))
+            self.assertTrue(str(caught.exception).endswith(says), str(caught.exception))
+
 
 if __name__ == '__main__':
     unittest.main()

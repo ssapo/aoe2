@@ -191,7 +191,9 @@ def decode_replay(data):
             with archive.open(entries[0]) as h:
                 data = h.read(MAX_REPLAY + 1)
     if len(data) > MAX_REPLAY or len(data) < 20 or data.lstrip().startswith((b'<', b'{')):
-        raise ValueError(NOT_A_REPLAY)
+        # APP-36: say what came instead (size and the first characters), so a refusal can be told from an outage
+        preview = ' '.join(data[:80].decode('utf-8', 'replace').split()) if data.lstrip().startswith((b'<', b'{')) else ''
+        raise ValueError(f'{NOT_A_REPLAY} (응답 {len(data)}바이트{": " + preview if preview else ""})')
     return data
 
 
@@ -797,7 +799,7 @@ def main():
                 and existing.get('attempts', 0) < 4) or (
                 # APP-36: the server answered with no replay — often only for a while (#525469000 failed 4 times on
                 # 12-05/06, then the same address gave the 805 KB replay): keep asking, up to 8 tries in all
-                existing.get('analysis_error', '').endswith(NOT_A_REPLAY) and existing.get('attempts', 0) < 8)):
+                NOT_A_REPLAY in existing.get('analysis_error', '') and existing.get('attempts', 0) < 8)):
             budget -= 1
             row['attempts'] = existing.get('attempts', 0) + 1
             row['analysis_status'] = 'unavailable'
@@ -818,16 +820,16 @@ def main():
                     # APP-32: keep the cause (type and first words) so a failed match says why
                     row['analysis_error'] = f'{type(error).__name__}: {str(error)[:160]}'.rstrip(': ')
                     print(f'analysis failed {row["id"]}: {row["analysis_error"]}', file=sys.stderr)
-                    if str(error) == NOT_A_REPLAY:
+                    if str(error).startswith(NOT_A_REPLAY):
                         # APP-36: the server sent an error page instead of a replay — no replay, not a parser failure
                         row['analysis_status'] = 'unavailable'
             row['analysis_note'] = {'complete': '명령 기록 분석 완료',
-                                    'unavailable': SERVER_NO_REPLAY if row.get('analysis_error', '').endswith(NOT_A_REPLAY) else '공개 리플을 확보하지 못했습니다.',
+                                    'unavailable': SERVER_NO_REPLAY if NOT_A_REPLAY in row.get('analysis_error', '') else '공개 리플을 확보하지 못했습니다.',
                                     'parser_error': '리플 형식이 현재 파서와 호환되지 않거나 분석에 실패했습니다.'}[row['analysis_status']]
         else:
             row.update({k: existing[k] for k in ('analysis_status', 'attempts', 'analysis_note', 'analysis_error') if k in existing})
             # APP-36: rows saved as parser_error before 12-06 whose cause was the server's non-replay answer
-            if row.get('analysis_status') == 'parser_error' and row.get('analysis_error', '').endswith(NOT_A_REPLAY):
+            if row.get('analysis_status') == 'parser_error' and NOT_A_REPLAY in row.get('analysis_error', ''):
                 row['analysis_status'], row['analysis_note'] = 'unavailable', SERVER_NO_REPLAY
         if row.get('analysis'):
             row['map'] = row['analysis']['map']
