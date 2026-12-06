@@ -190,9 +190,13 @@ def decode_replay(data):
                 raise ValueError('리플 압축파일 형식 또는 크기를 확인할 수 없습니다.')
             with archive.open(entries[0]) as h:
                 data = h.read(MAX_REPLAY + 1)
-    if len(data) > MAX_REPLAY or len(data) < 20 or data.lstrip().startswith((b'<', b'{')):
+    # An error page is text; a recording starts with its header length (a 4-byte number with zero bytes in it).
+    # APP-36: the old test "starts with < or {" also caught real recordings whose header length begins with byte
+    # 0x3C ('<') — #525469000 (3.5 MB, header length 0x00205F3C... ) failed 4 times as "not a replay".
+    text_like = data.lstrip()[:1] in (b'<', b'{') and b'\x00' not in data[:64]
+    if len(data) > MAX_REPLAY or len(data) < 20 or text_like:
         # APP-36: say what came instead (size and the first characters), so a refusal can be told from an outage
-        preview = ' '.join(data[:80].decode('utf-8', 'replace').split()) if data.lstrip().startswith((b'<', b'{')) else ''
+        preview = ' '.join(data[:80].decode('utf-8', 'replace').split()) if text_like else ''
         raise ValueError(f'{NOT_A_REPLAY} (응답 {len(data)}바이트{": " + preview if preview else ""})')
     return data
 
@@ -784,6 +788,11 @@ def main():
         for key in ('civ_choice', 'civ_choice_tries'):
             if key in existing:
                 row[key] = existing[key]
+        # APP-36 (user 12-06: "a failure must work later"): a match that failed gets 3 fresh tries after every
+        # analysis revision, so a collector fix also reaches the matches it had already given up on
+        if existing.get('analysis_status') not in (None, 'complete') and 'attempts' in existing \
+                and existing.get('attempt_revision') != ANALYSIS_REVISION:
+            existing = {**existing, 'attempts': 0}
         if existing.get('analysis_status') == 'complete':
             # Keep analysis, but refresh finalized outcome and rating.
             row.update({k: existing[k] for k in ('analysis', 'analysis_status', 'attempts', 'analysis_upgrade') if k in existing})
@@ -802,6 +811,7 @@ def main():
                 NOT_A_REPLAY in existing.get('analysis_error', '') and existing.get('attempts', 0) < 8)):
             budget -= 1
             row['attempts'] = existing.get('attempts', 0) + 1
+            row['attempt_revision'] = ANALYSIS_REVISION
             row['analysis_status'] = 'unavailable'
             PROGRESS.next_match(row['id'])
             for url in replay_urls(match, own_id):
@@ -827,7 +837,7 @@ def main():
                                     'unavailable': SERVER_NO_REPLAY if NOT_A_REPLAY in row.get('analysis_error', '') else '공개 리플을 확보하지 못했습니다.',
                                     'parser_error': '리플 형식이 현재 파서와 호환되지 않거나 분석에 실패했습니다.'}[row['analysis_status']]
         else:
-            row.update({k: existing[k] for k in ('analysis_status', 'attempts', 'analysis_note', 'analysis_error') if k in existing})
+            row.update({k: existing[k] for k in ('analysis_status', 'attempts', 'analysis_note', 'analysis_error', 'attempt_revision') if k in existing})
             # APP-36: rows saved as parser_error before 12-06 whose cause was the server's non-replay answer
             if row.get('analysis_status') == 'parser_error' and NOT_A_REPLAY in row.get('analysis_error', ''):
                 row['analysis_status'], row['analysis_note'] = 'unavailable', SERVER_NO_REPLAY

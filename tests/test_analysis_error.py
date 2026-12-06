@@ -38,12 +38,12 @@ class AnalysisErrorTests(unittest.TestCase):
             collect.main()
         return {m['id']: m for m in saved[-1]['matches']}, calls
 
-    def fail(self):
+    def broken(self):
         raise ValueError('unexpected header')
 
     def test_failure_records_its_cause(self):
         with tempfile.TemporaryDirectory() as folder:
-            rows, calls = self.run_main(folder, None, self.fail)
+            rows, calls = self.run_main(folder, None, self.broken)
         self.assertEqual(rows[7]['analysis_status'], 'parser_error')
         self.assertEqual(rows[7]['analysis_error'], 'ValueError: unexpected header')
         self.assertEqual(len(calls), 1)
@@ -51,15 +51,16 @@ class AnalysisErrorTests(unittest.TestCase):
     def test_old_failure_without_cause_gets_one_more_try(self):
         old = [{'id': 7, 'started_at': 7, 'analysis_status': 'parser_error', 'attempts': 3, 'analysis_note': 'x'}]
         with tempfile.TemporaryDirectory() as folder:
-            rows, calls = self.run_main(folder, old, self.fail)
-        self.assertEqual((rows[7]['attempts'], rows[7]['analysis_error']), (4, 'ValueError: unexpected header'))
+            rows, calls = self.run_main(folder, old, self.broken)
+        # no attempt_revision (saved before APP-36): counted as an older revision, so the tries start over
+        self.assertEqual((rows[7]['attempts'], rows[7]['analysis_error']), (1, 'ValueError: unexpected header'))
         self.assertEqual(len(calls), 1)
 
     def test_failure_with_cause_is_not_tried_again(self):
         old = [{'id': 7, 'started_at': 7, 'analysis_status': 'parser_error', 'attempts': 3, 'analysis_note': 'x',
-                'analysis_error': 'ValueError: unexpected header'}]
+                'analysis_error': 'ValueError: unexpected header', 'attempt_revision': collect.ANALYSIS_REVISION}]
         with tempfile.TemporaryDirectory() as folder:
-            rows, calls = self.run_main(folder, old, self.fail)
+            rows, calls = self.run_main(folder, old, self.broken)
         self.assertEqual(calls, [])
         self.assertEqual(rows[7]['analysis_error'], 'ValueError: unexpected header')
 
@@ -76,9 +77,10 @@ class AnalysisErrorTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             rows, calls = self.run_main(folder, old, lambda: {'map': 'Arabia'})
         self.assertEqual(len(calls), 1)
-        self.assertEqual((rows[7]['analysis_status'], rows[7]['attempts']), ('complete', 5))
-        # after 8 tries it stops asking and stays 'no replay'
+        self.assertEqual((rows[7]['analysis_status'], rows[7]['attempts']), ('complete', 1))
+        # after 8 tries (in this analysis revision) it stops asking and stays 'no replay'
         old[0]['attempts'] = 8
+        old[0]['attempt_revision'] = collect.ANALYSIS_REVISION
         with tempfile.TemporaryDirectory() as folder:
             rows, calls = self.run_main(folder, old, not_replay)
         self.assertEqual(calls, [])
@@ -90,6 +92,24 @@ class AnalysisErrorTests(unittest.TestCase):
                 collect.decode_replay(body)
             self.assertTrue(str(caught.exception).startswith(collect.NOT_A_REPLAY))
             self.assertTrue(str(caught.exception).endswith(says), str(caught.exception))
+
+    def test_recording_starting_with_angle_bracket_is_a_replay(self):
+        # #525469000: its header length is 0x000A5F3C, so the file starts with b'<_\\n\\x00' — a real replay
+        body = b'<_\n\x00\x00\x00\x00\x00' + bytes(range(256)) * 4
+        self.assertEqual(collect.decode_replay(body), body)
+        self.assertEqual(collect.decode_replay(b'{\x01\x00\x00' + bytes(100)), b'{\x01\x00\x00' + bytes(100))
+        with self.assertRaises(ValueError):
+            collect.decode_replay(b'<!DOCTYPE html><html><body>error</body></html>')
+
+    def test_failed_match_gets_fresh_tries_after_an_analysis_revision(self):
+        old = [{'id': 7, 'started_at': 7, 'analysis_status': 'parser_error', 'attempts': 4, 'analysis_note': 'x',
+                'analysis_error': 'ValueError: something', 'attempt_revision': collect.ANALYSIS_REVISION - 1}]
+        with tempfile.TemporaryDirectory() as folder:
+            rows, calls = self.run_main(folder, old, lambda: {'map': 'Arabia'})
+        self.assertEqual(len(calls), 1)
+        self.assertEqual((rows[7]['analysis_status'], rows[7]['attempts'], rows[7]['attempt_revision']),
+                         ('complete', 1, collect.ANALYSIS_REVISION))
+        self.assertNotIn('analysis_error', rows[7])
 
 
 if __name__ == '__main__':
