@@ -553,3 +553,5 @@ details.timeline-history[open]>summary{margin-bottom:10px}
 .lang-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.lang-row select{font:inherit;padding:4px 8px;border:1px solid var(--border);border-radius:6px;background:#fff;color:var(--ink)}
 /* APP-34: English age-box words are longer ("Neither went" ran 12px past its box at 375px) — let them wrap */
 html[lang=en] .highlight strong{white-space:normal;overflow-wrap:anywhere}
+/* APP-35: pause list — always open, plain */
+.pause-rows{margin:6px 0 4px;padding-left:18px;font-size:12px;color:#55624c;font-variant-numeric:tabular-nums}.pause-rows li{margin:2px 0}

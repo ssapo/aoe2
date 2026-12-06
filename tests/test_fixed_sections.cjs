@@ -113,3 +113,19 @@ test('every match has a one-line conclusion and a list line',async()=>{
   }
   assert.match(ctx.__app.verdictLine(cases[0][1]),/결론 없음/);
 });
+
+// APP-35 (user 12-06): the villager-pause card lists my pauses and asks whether they were intended — no verdict
+test('villager pauses are listed for me to judge, in every match',async()=>{
+  const ctx=await loadSite();
+  let listed=0;
+  for(const m of main.matches.filter(m=>m.analysis?.review?.comparisons).slice(0,40)){
+    ctx.__app.setReport({profile:{id:26260702,name:'ssapo'},matches:[m]});
+    const html=ctx.__app.workspaceHtml(m),card=html.match(/<article class="comparison-card[^"]*" data-comparison="villager-gap">[\s\S]*?<\/article>/)?.[0];
+    assert.ok(card,`pause card in ${m.id}`);
+    assert.match(card,/cmp-row investment/);assert.match(card,/직접 판단/);
+    assert.doesNotMatch(card,/앞섬|뒤짐|undefined|NaN/);
+    if(/pause-rows/.test(card)){listed++;assert.match(card,/<li>\d+:\d\d–\d+:\d\d · \d+초 — [^<]+<\/li>/);assert.match(card,/의도한 거였나요/);}
+    else assert.match(card,/쉰 구간이 없어요/);
+  }
+  assert.ok(listed>0,'some published match has a pause to list');
+});

@@ -558,8 +558,33 @@
     const rowText=r=>c.key==='upgrades'?String(r).replace(/궁사 공격/g,'원거리 공격'):r;
     return `<article class="comparison-card cmp-row ${tone[0]}" data-comparison="${esc(c.key)}"><div class="cmp-head"><h4>${esc(c.title)}</h4>${values}<span class="cmp-chip" title="${tone[1]}">${esc(c.headline)}</span></div>${c.insight?`<p class="cmp-insight">${esc(c.insight)}</p>`:''}${more?`<details><summary>${t('review.evidenceTip')}</summary>${c.evidence?`<p>${esc(c.evidence)}</p>`:''}${c.rows?.length?`<ul class="comparison-rows">${c.rows.map(r=>`<li${c.key==='upgrades'&&(r==='전투'||r==='경제')?' class="cmp-subhead"':''}>${esc(rowText(r))}</li>`).join('')}</ul>`:''}${c.action?`<p class="cmp-tip">${esc(c.action)}</p>`:''}</details>`:''}</article>`;
   }
+  // APP-35 (user 12-06): villager-production pauses decide little on their own (53–58% on 683 matches), and many
+  // are on purpose (saving for an age-up, a rush). So the card no longer says who was ahead: it lists my pauses
+  // of a minute or more (20 minutes in, not during an age-up or TC research — the collector's review_candidate),
+  // what I ordered meanwhile, and asks me whether it was intended.
+  let gapMatch=null;
+  function pauseCard(c){
+    const a=gapMatch?.analysis,gaps=(a?.review?.own?.villager_command_gaps||[]).filter(g=>g.review_candidate).sort((x,y)=>x.start-y.start);
+    const tl=a?.metrics?.full_timeline||[],market=a?.metrics?.market?.events||[];
+    const during=g=>{
+      const n={build:0,army:0,research:0,age:0,market:0};
+      for(const e of tl){
+        if(!(e.seconds>=g.start&&e.seconds<=g.end))continue;
+        if(e.kind==='BUILD')n.build++;
+        else if((e.kind==='QUEUE'||e.kind==='TRAIN')&&e.label!=='Villager'&&e.amount>0)n.army+=e.amount;
+        else if(e.kind==='RESEARCH'){if(/ Age$/.test(e.label))n.age++;else n.research++;}
+      }
+      n.market=market.filter(e=>e.seconds>=g.start&&e.seconds<=g.end).length;
+      const parts=[n.age&&t('pause.age'),n.build&&t('pause.build',{n:n.build}),n.army&&t('pause.army',{n:n.army}),n.research&&t('pause.research',{n:n.research}),n.market&&t('pause.market',{n:n.market})].filter(Boolean);
+      return parts.length?parts.join(' · '):t('pause.nothing');
+    };
+    const longest=gaps.reduce((x,g)=>g.seconds>(x?.seconds||0)?g:x,null);
+    const head=gaps.length?t('pause.head',{n:gaps.length,longest:`${Math.round(longest.seconds)}`}):t('pause.none');
+    const rows=gaps.map(g=>`<li>${fmtTime(g.start)}–${fmtTime(g.end)} · ${t('pause.sec',{n:Math.round(g.seconds)})} — ${esc(during(g))}</li>`).join('');
+    return `<article class="comparison-card cmp-row investment" data-comparison="${esc(c.key)}"><div class="cmp-head"><h4>${t('pause.title')}</h4><div class="cmp-values"></div><span class="cmp-chip">${t('pause.chip')}</span></div><p class="cmp-insight">${esc(head)}</p>${gaps.length?`<ul class="comparison-rows pause-rows">${rows}</ul><p class="cmp-tip">${t('pause.ask')}</p>`:''}</article>`;
+  }
   function comparisonCards(items) {
-    return items.length?items.map(comparisonCard).join(''):`<p class="compact-note">${t('review.noCards')}</p>`;
+    return items.length?items.map(c=>c.key==='villager-gap'?pauseCard(c):comparisonCard(c)).join(''):`<p class="compact-note">${t('review.noCards')}</p>`;
   }
   function findingSide(title,items,empty=t('review.notEnough')) {
     const render=f=>findingCard(f,title==='상대');
@@ -666,6 +691,7 @@
   }
   // the whole analysis window body: header, five tabs and every section — the same list for every match (APP-20)
   function workspaceHtml(m) {
+    gapMatch=m;
     const a=m.analysis,other=a?.opponents?.length===1?a.opponents[0]:null,mine=a?.metrics||{},theirs=other?.metrics||{};
     const none=a?'':noAnalysis(m);
     const result=t(m.result==='win'?'result.win':m.result==='loss'?'result.loss':'result.unknown');
