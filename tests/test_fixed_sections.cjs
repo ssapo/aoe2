@@ -125,7 +125,7 @@ test('villager pauses are listed for me to judge, in every match',async()=>{
     assert.match(card,/cmp-row investment/);assert.match(card,/직접 판단/);
     assert.doesNotMatch(card,/앞섬|뒤짐|undefined|NaN/);
     if(/pause-rows/.test(card)){listed++;assert.match(card,/<li>\d+:\d\d–\d+:\d\d · \d+초 — [^<]+<\/li>/);assert.match(card,/의도한 거였나요/);}
-    else assert.match(card,/쉰 구간이 없어요/);
+    else assert.match(card,/안 뽑은 때가 없어요/);
   }
   assert.ok(listed>0,'some published match has a pause to list');
 });
