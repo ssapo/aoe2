@@ -9,6 +9,24 @@ function match(result,mine,theirs,{dur=1800,v=[null,null],engine}={}){
     review:{own:{checkpoints:cp(v[0])},opponent:{checkpoints:cp(v[1])}},...(engine?{engine_income:{verified_until_seconds:engine}}:{})}};
 }
 const army=(from,n,label='Knight')=>Array.from({length:n},(_,i)=>q(from+i*5,label));
+
+test('a held castle and timed defensive research explain an early Imperial lead lost',()=>{
+  const ours=side({왕정:1402.23},army(2600,20,'Hand Cannoneer'));
+  const defense=[
+    {kind:'RESEARCH',label:'Elite Skirmisher',seconds:2062.91},
+    {kind:'RESEARCH',label:'Cavalier',seconds:2082.75},
+  ];
+  const theirs=side({왕정:2308.23},[...defense,...army(2600,40)]);
+  const m=match('loss',ours,theirs,{dur:3403.62});
+  m.analysis.castle_pressure=[{side:'mine',first_seconds:1651.67,last_seconds:2130.06,central:true}];
+  const result=V.of(m,'ko');
+  assert.equal(result.kind,'castle-delay');
+  assert.equal(result.short,'중앙 성 공략 지연 (27:32–35:30)');
+  assert.match(result.text,/15분 6초.*34:23 정예 척후병.*34:43 고급 기병/);
+  assert.match(V.of(m,'en').text,/Slow push against the central castle.*34:23 Elite Skirmisher/);
+  m.analysis.opponents[0].metrics.full_timeline=army(2600,40);
+  assert.notEqual(V.of(m).kind,'castle-delay');
+});
 test('a loss with no army in the deciding age names that gap',()=>{
   const m=match('loss',side({봉건:600,성주:960},[...army(700,1),q(1000,'Villager',5)]),side({봉건:610,성주:980},army(1000,20)));
   const v=V.of(m);

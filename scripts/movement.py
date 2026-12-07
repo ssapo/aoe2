@@ -57,5 +57,9 @@ def command_activity(raw, match, own, keep_ids=False):
                 row['group'] = groups.setdefault(key, len(groups) + 1)
             if keep_ids and (ids or repeated):
                 row['ids'] = ids or repeated
+            if keep_ids and action.name == 'ORDER':
+                target = payload.get('target_id')
+                if isinstance(target, int) and 0 < target < 0xffffffff:
+                    row['target_id'] = target
             events.append(row)
     return events

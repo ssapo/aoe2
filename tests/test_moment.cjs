@@ -38,6 +38,15 @@ test('the state holds only what was recorded up to the chosen time',()=>{
   assert.doesNotMatch(html.slice(0,html.indexOf('이후 실제 전개')),/38:20|Hand Cannoneer 18/);   // nothing later above the "afterwards" list
 });
 
+test('reaching Imperial without a castle or past siege orders does not recommend a Trebuchet',()=>{
+  const analysis=sample();
+  const state=M.at(analysis,1420); // Imperial reached, before the first Bombard Cannon order
+  assert.equal(state.siege,null);
+  assert.match(text(M.body(state)),/공성 유닛 생산 지시가 없어요/);
+  assert.doesNotMatch(text(M.body(state)).split('이후 실제 전개')[0],/트레뷰셋|Trebuchet/);
+  assert.equal(M.at(analysis,1500).siege.label,'Bombard Cannon');
+});
+
 test('a total never says a cost is affordable, and a sale is not a stock of zero',()=>{
   const html=text(M.body(M.at(sample(),1805)));
   assert.match(html,/공세 유지 우선 검토/);

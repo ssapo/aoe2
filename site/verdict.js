@@ -20,6 +20,34 @@
  const mmss=s=>Number.isFinite(s)?`${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,'0')}`:'—';
  const gap=s=>{s=Math.round(Math.abs(s));return s<60?T('verdict.gapS',{s}):s%60?T('verdict.gapMS',{m:Math.floor(s/60),s:s%60}):T('verdict.gapM',{m:s/60});};
  const reachOf=(m,a)=>{const v=m?.age_checkpoints?.[AGE_KEY[a]]?.reached_seconds;return Number.isFinite(v)?v:null;};
+ const defenseTech={
+  'Elite Skirmisher':'verdict.defenseSkirm','Cavalier':'verdict.defenseCavalier',
+  'Hussar':'verdict.defenseHussar','Paladin':'verdict.defensePaladin','Onager':'verdict.defenseOnager',
+ };
+ function castleDelay(windows,reach,mine,theirs,dur){
+  return (windows||[]).flatMap(window=>{
+   const {side,first_seconds:first,last_seconds:last,central}=window;
+   const mineAttacks=side==='mine';
+   const [ahead,behind]=mineAttacks?[reach.mine[4],reach.theirs[4]]:[reach.theirs[4],reach.mine[4]];
+   if(!Number.isFinite(first)||!Number.isFinite(last)||ahead==null||behind==null||
+      behind-ahead<180||first<ahead||last<first+240||last>behind||dur-behind>HORIZON)return [];
+   const defense=new Map();
+   const defender=mineAttacks?theirs:mine;
+   for(const e of defender.full_timeline||[]){
+    if(e.kind==='RESEARCH'&&Object.hasOwn(defenseTech,e.label)&&e.seconds>=first&&e.seconds<=last&&!defense.has(e.label)){
+     defense.set(e.label,T('verdict.defenseOrder',{unit:T(defenseTech[e.label]),t:mmss(Math.round(e.seconds))}));
+    }
+   }
+   if(!defense.size)return [];
+   const range=`${mmss(Math.round(first))}–${mmss(Math.round(last))}`;
+   const place=T(central?'verdict.centralCastle':'verdict.castle');
+   const short=T(mineAttacks?'verdict.castleDelayMine':'verdict.castleDelayTheirs',{place,range});
+   return [{worse:mineAttacks,weight:110,short,kind:'castle-delay',
+    text:T(mineAttacks?'verdict.castleTextMine':'verdict.castleTextTheirs',{
+     short,gap:gap(behind-ahead),orders:[...defense.values()].slice(0,2).join(' · '),
+    })}];
+  });
+ }
  // production commands (seconds, label, amount), duplicates dropped like civ-matchup cleanQueue
  function queue(m){
   const out=[];
@@ -53,6 +81,7 @@
   const add=(worse,weight,short,text,kind)=>out.push({worse,weight,short,text,kind});
   const reach={mine:{},theirs:{}};
   for(const x of AGES){reach.mine[x]=reachOf(mine,x);reach.theirs[x]=reachOf(theirs,x);}
+  out.push(...castleDelay(a.castle_pressure,reach,mine,theirs,dur));
   // an age only one side reached (the highest such age)
   for(const x of [4,3,2]){
    const m=reach.mine[x]!=null,t=reach.theirs[x]!=null;

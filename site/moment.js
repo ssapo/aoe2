@@ -25,7 +25,6 @@
   // wood / gold cost of siege units and wood / stone of a Town Center (standard values of the game)
   const SIEGE={'Bombard Cannon':[225,225],'Houfnice':[225,225],'Trebuchet':[200,200],'Battering Ram':[160,75],'Capped Ram':[160,75],'Siege Ram':[160,75],
     'Mangonel':[160,135],'Onager':[160,135],'Siege Onager':[160,135],'Scorpion':[75,75],'Heavy Scorpion':[75,75]};
-  const DEFAULT_SIEGE={'성주':'Battering Ram','왕정':'Trebuchet'};
   const TOWN_CENTER=[275,100];
   const KEY_BUILDINGS=new Set(['Town Center','Castle','Krepost','Donjon','Siege Workshop','Bombard Tower','Keep','Guard Tower','Watch Tower']);
   const WALLS=/Wall|Gate/;
@@ -99,10 +98,10 @@
         walls:start.filter(b=>b.side===side&&/Wall/.test(b.label)).length,gates:start.filter(b=>b.side===side&&/Gate/.test(b.label)).length,
         wallOrders:builds(m,-1,now,label=>WALLS.test(label)).length};
     });
-    const siegeOrders=timeline(mine).filter(e=>e.kind==='QUEUE'&&e.seconds<=now&&SIEGE[e.label]);
+    const siegeOrders=timeline(mine).filter(e=>e.kind==='QUEUE'&&e.amount>0&&e.seconds<=now&&Object.hasOwn(SIEGE,e.label));
     const lastSiege=siegeOrders.at(-1)||null;
-    const siegeLabel=lastSiege?.label||DEFAULT_SIEGE[ages[0].age]||null;
-    const siege=siegeLabel?{label:siegeLabel,cost:SIEGE[siegeLabel],ordered:siegeOrders.filter(e=>e.label===siegeLabel).reduce((a,e)=>a+(e.amount||0),0),last:lastSiege?.seconds??null,assumed:!lastSiege}:null;
+    const siege=lastSiege?{label:lastSiege.label,cost:SIEGE[lastSiege.label],ordered:siegeOrders
+      .filter(e=>e.label===lastSiege.label).reduce((a,e)=>a+e.amount,0)}:null;
     const market=timeline(mine).filter(e=>(e.kind==='SELL'||e.kind==='BUY')&&e.seconds<=now);
     const stoneSold=market.filter(e=>e.kind==='SELL'&&e.label==='돌');
     // my commands on a point where the opponent ordered a key building (within 2 tiles), last minute
@@ -125,7 +124,7 @@
     const [me,them]=s.ages,total=s.resources?.own;
     const push={key:'push',need:null,status:'unknown',cost:null};
     if(s.siege){push.cost=s.siege.cost;push.status=affordable(total,s.siege.cost);}
-    else push.status='age';
+    else if(me.index<2)push.status='age';
     const flank={key:'flank',status:'scout'};
     const boom={key:'boom',cost:TOWN_CENTER,status:me.index<2?'age':affordable(total,TOWN_CENTER)};
     return [push,flank,boom];
@@ -205,7 +204,7 @@
     const lines=[];
     const list=rows=>rows.slice(0,3).map(r=>`${esc(name(r.label))} ${num(r.amount)}`).join(' · ');
     if(o.key==='push'){
-      lines.push(['need',s.siege?`${T('moment.pushNeed',{unit:esc(name(s.siege.label)),cost:costText(s.siege.cost)})} ${statusText(o.status,total,o.cost,at)}${s.siege.assumed?' '+T('moment.siegeAssumed'):''}`:T('moment.statusAge')]);
+      lines.push(['need',s.siege?`${T('moment.pushNeed',{unit:esc(name(s.siege.label)),cost:costText(s.siege.cost)})} ${statusText(o.status,total,o.cost,at)}`:T(o.status==='age'?'moment.statusAge':'moment.noSiegeOrder')]);
       const gain=[];
       if(me.index>them.index)gain.push(T('moment.gainLead',{a:esc(TERM(me.age)),b:esc(TERM(them.age))}));
       if(s.front)gain.push(`${T('moment.gainTarget',{label:esc(name(s.front.b.label)),d:Math.round(s.front.d)})} ${seek(s.front.b.seconds)} ${replayOnly()}`);
@@ -221,7 +220,7 @@
       if(b.extraTc)gain.push(T('moment.flankGainTc',{n:num(b.extraTc)}));
       if(s.farms)gain.push(T('moment.flankGainFarms',{n:num(s.farms)}));
       lines.push(['gain',gain.length?`${gain.join(' ')} ${replayOnly()}`:T('moment.flankGainNone')]);
-      lines.push(['risk',T(s.siege&&!s.siege.assumed?'moment.flankRiskSiege':'moment.flankRisk')]);
+      lines.push(['risk',T(s.siege?'moment.flankRiskSiege':'moment.flankRisk')]);
       lines.push(['when',T('moment.flankWhen')]);
     }else{
       lines.push(['need',o.status==='age'?T('moment.boomAge'):`${T('moment.boomNeed',{cost:costText(TOWN_CENTER)})} ${statusText(o.status,total,o.cost,at)}`]);
