@@ -100,18 +100,31 @@ test('empty parts say why in their own place',async()=>{
   assert.match(html(cases[1][1]),/예전 분석\(개정 \d+\)/);
 });
 
-// APP-30/31: the one-line conclusion is on top of every match and in every list card; without data it says why
-test('every match has a one-line conclusion and a list line',async()=>{
+// The review verdict stays first and the match list keeps a compact line.
+test('every match has a review verdict and a compact list line',async()=>{
   const ctx=await loadSite();
   for(const [name,m] of cases){
     ctx.__app.setReport({profile:{id:26260702,name:'ssapo'},matches:[m]});
     const html=ctx.__app.workspaceHtml(m),body=html.slice(html.indexOf('id="panel-summary"'));
-    assert.match(body,/^[^>]*><section class="verdict-card verdict-(good|bad|plain)" data-section="verdict"><span class="verdict-label">(승리|패배|결과 미확인) · 가장 큰 차이<\/span><strong>[^<]+<\/strong>/,name);
+    assert.match(body,/^[^>]*><section class="verdict-card verdict-(good|bad|plain)" data-section="verdict" aria-labelledby="verdict-heading">\s*<div class="verdict-meta"><span class="verdict-label">승패 요인<\/span>.*<\/div>\s*<h3 id="verdict-heading">[^<]+<\/h3>/,name);
     const line=ctx.__app.verdictLine(m);
     assert.match(line,/^<span class="match-verdict verdict-\w+"><span>봉건 [^<]+<\/span><b>[^<]+<\/b><span>엔진 재현 [^<]+<\/span><\/span>$/,name);
     assert.doesNotMatch(line+html,/undefined|NaN/,name);
   }
   assert.match(ctx.__app.verdictLine(cases[0][1]),/결론 없음/);
+});
+
+test('castle verdict displays each piece of evidence with its own seek time',async()=>{
+  const ctx=await loadSite();
+  const m=byId(main,525984516);
+  if(!m?.analysis?.castle_pressure?.length)return; // the published report can rotate this match out
+  const html=ctx.__app.workspaceHtml(m);
+  const card=html.match(/data-section="verdict"[\s\S]*?<\/section>/)?.[0]||'';
+  assert.match(card,/중앙 성 공략 지연/);
+  assert.match(card,/내 왕정 도달[\s\S]*23:22[\s\S]*15분 6초 선행/);
+  assert.match(card,/같은 성 공략[\s\S]*data-moment-seek="1652"[^>]*>27:32<\/button>[\s\S]*data-moment-seek="2130"[^>]*>35:30<\/button>/);
+  assert.match(card,/지시 간격 <b class="verdict-span">7분 58초<\/b>/);
+  assert.match(card,/공략 중 상대 대응[\s\S]*34:23[\s\S]*정예 척후병 연구 지시[\s\S]*34:43[\s\S]*고급 기병 연구 지시/);
 });
 
 // APP-35 (user 12-06): the villager-pause card lists my pauses and asks whether they were intended — no verdict

@@ -544,11 +544,58 @@ details.timeline-history[open]>summary{margin-bottom:10px}
 .cmp-values,.cmp-value{text-align:left}
 .cmp-value{display:block;overflow:hidden;text-overflow:ellipsis}
 .ranked-elo{margin-left:4px;padding:1px 6px;border-radius:9px;background:#eef1e9;color:#4a5b45;font-size:11px;font-variant-numeric:tabular-nums;white-space:nowrap}
-/* APP-30/31: the one-line conclusion (review top) and the list line; list text a step larger and darker */
+/* The focused verdict in the review and its compact counterpart in the match list. */
 .match-opponent{font-size:12px;color:#55624c}.match-id{color:#7f8977}.tag{font-size:11px}
 .match-verdict{display:flex;flex-wrap:wrap;gap:2px 10px;margin-top:4px;font-size:12px;line-height:1.5;color:#55624c;font-variant-numeric:tabular-nums}.match-verdict>*{white-space:nowrap}.match-verdict b{font-weight:600;color:#2f4636}.match-verdict.verdict-bad b{color:#9a4a35}.match-verdict.verdict-good b{color:#2d6a44}
-.verdict-card{display:flex;flex-direction:column;gap:3px;margin:0 0 14px;padding:12px 15px;background:#fff;border:1px solid var(--border);border-left:4px solid #9aa391;border-radius:6px}.verdict-card.verdict-bad{border-left-color:#b9654c;background:#fbf4f0}.verdict-card.verdict-good{border-left-color:#4d8a5f;background:#f2f7f0}.verdict-label{font-size:11px;font-weight:600;color:#65715c}.verdict-card strong{font-size:15px;font-weight:600;line-height:1.5;word-break:keep-all;overflow-wrap:anywhere}.verdict-card small{font-size:11px;color:#77816d}
-@media(max-width:600px){.match-opponent{font-size:11px}.match-verdict{font-size:11px;gap:1px 8px}.verdict-card strong{font-size:14px}}
+.verdict-card {
+  margin: 0 0 14px;
+  padding: clamp(13px, 2.5vw, 20px);
+  background: #fff;
+  border: 1px solid #d7dfd3;
+  border-radius: 10px;
+}
+.verdict-meta {display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:5px}
+.verdict-label {font-size:12px;font-weight:700;color:#53604f}
+.verdict-outcome {padding:2px 8px;border-radius:4px;background:#edf1ed;color:#465545;font-size:11px;font-weight:700;line-height:1.5}
+.verdict-outcome-loss {color:#863b2c;background:#f8ebe5}
+.verdict-outcome-win {color:#275d3d;background:#e5f1e8}
+.verdict-card h3 {margin:0;color:#23362a;font-size:clamp(18px, 3vw, 23px);line-height:1.35;overflow-wrap:anywhere}
+.verdict-summary {margin:6px 0 0;color:#465548;font-size:13px;line-height:1.55}
+.verdict-card>small {display:block;margin-top:10px;color:#5a6858;font-size:11px;line-height:1.45}
+.verdict-flow {
+  display:grid;
+  grid-template-columns:repeat(3, minmax(0, 1fr));
+  gap:8px;
+  margin:12px 0 0;
+  padding:0;
+  list-style:none;
+}
+.verdict-phase {min-width:0;padding:9px 11px;background:#f4f6f2;border:1px solid #e0e7dc;border-radius:7px}
+.verdict-phase-focus {background:#eaf1e8;border-color:#bdcdb9}
+.verdict-phase h4 {margin:0 0 3px;color:#334834;font-size:12px;line-height:1.4}
+.verdict-phase p {margin:2px 0 0;color:#4d604e;font-size:11px;line-height:1.35}
+.verdict-span {color:#263f2b;white-space:nowrap}
+.verdict-time-row {display:flex;align-items:center;gap:7px;color:#334334;font-size:12px;line-height:1.3}
+.verdict-time-row+.verdict-time-row {margin-top:2px}
+.verdict-time {
+  flex:none;
+  min-height:28px;
+  padding:1px 5px;
+  color:#26543a;
+  border:1px solid #bfcebc;
+  border-radius:4px;
+  background:#fff;
+  font-size:12px;
+  font-weight:700;
+  font-variant-numeric:tabular-nums;
+}
+.verdict-time:hover {background:#e1eee1;border-color:#87a584}
+.verdict-time:focus-visible {outline:2px solid #3b6fb0;outline-offset:2px}
+@media(max-width:600px){
+  .match-opponent{font-size:11px}
+  .match-verdict{font-size:11px;gap:1px 8px}
+  .verdict-flow{grid-template-columns:1fr;gap:6px}
+}
 /* APP-34: language dropdown in the settings dialog */
 .lang-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.lang-row select{font:inherit;padding:4px 8px;border:1px solid var(--border);border-radius:6px;background:#fff;color:var(--ink)}
 /* APP-34: English age-box words are longer ("Neither went" ran 12px past its box at 375px) — let them wrap */

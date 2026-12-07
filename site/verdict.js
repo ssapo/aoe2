@@ -35,16 +35,20 @@
    const defender=mineAttacks?theirs:mine;
    for(const e of defender.full_timeline||[]){
     if(e.kind==='RESEARCH'&&Object.hasOwn(defenseTech,e.label)&&e.seconds>=first&&e.seconds<=last&&!defense.has(e.label)){
-     defense.set(e.label,T('verdict.defenseOrder',{unit:T(defenseTech[e.label]),t:mmss(Math.round(e.seconds))}));
+     defense.set(e.label,{unit:T(defenseTech[e.label]),seconds:e.seconds});
     }
    }
    if(!defense.size)return [];
    const range=`${mmss(Math.round(first))}–${mmss(Math.round(last))}`;
    const place=T(central?'verdict.centralCastle':'verdict.castle');
-   const short=T(mineAttacks?'verdict.castleDelayMine':'verdict.castleDelayTheirs',{place,range});
+   const title=T(mineAttacks?'verdict.castleDelayMine':'verdict.castleDelayTheirs',{place});
+   const short=`${title} (${range})`;
+   const lead=gap(behind-ahead);
+   const response=[...defense.values()].slice(0,2);
    return [{worse:mineAttacks,weight:110,short,kind:'castle-delay',
+    evidence:{title,mineAttacks,imperial:ahead,lead,first,last,span:gap(last-first),response},
     text:T(mineAttacks?'verdict.castleTextMine':'verdict.castleTextTheirs',{
-     short,gap:gap(behind-ahead),orders:[...defense.values()].slice(0,2).join(' · '),
+     short,gap:lead,orders:response.map(e=>T('verdict.defenseOrder',{unit:e.unit,t:mmss(Math.round(e.seconds))})).join(' · '),
     })}];
   });
  }
@@ -145,7 +149,7 @@
   if(!(dur>0))return reason(T('verdict.noLength'));
   const all=signals(a,other,dur),want=match.result==='loss'?true:match.result==='win'?false:null;
   const pick=all.find(s=>s.worse!==null&&(want===null||s.worse===want));
-  if(pick)return {tone:pick.worse?'bad':'good',kind:pick.kind,short:pick.short,text:pick.text,label};
+  if(pick)return {tone:pick.worse?'bad':'good',kind:pick.kind,short:pick.short,text:pick.text,label,evidence:pick.evidence};
   const opposite=all.find(s=>s.worse!==null);
   if(opposite){
    const tail=T(match.result==='loss'?'verdict.stillLost':'verdict.stillWon');
