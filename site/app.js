@@ -152,7 +152,7 @@
     const activity=field?.total?renderFieldTimeline(field,analysis.duration_game_seconds):'';
     return `<div class="timeline-workspace">
       <div class="timeline-dock" role="group" aria-label="${t('flow.controls')}">
-        <div class="player-controls"><button id="record-play" aria-label="${t('flow.play')}" title="${t('flow.play')}" aria-pressed="false"><svg class="play-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5 20 12 9 19Z"/></svg><svg class="pause-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h4v14H7zm7 0h4v14h-4z"/></svg></button><button id="record-prev" aria-label="${t('flow.prevLabel')}">${t('common.prev')}</button><button id="record-next" aria-label="${t('flow.nextLabel')}">${t('common.next')}</button><label>${t('flow.speed')} <select id="record-speed"><option value="1">1×</option><option value="4">4×</option><option value="16" selected>16×</option><option value="64">64×</option></select></label><output id="record-clock" aria-label="${t('flow.clock')}"></output></div>
+        <div class="player-controls"><button id="record-play" aria-label="${t('flow.play')}" title="${t('flow.play')}" aria-pressed="false"><svg class="play-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5 20 12 9 19Z"/></svg><svg class="pause-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h4v14H7zm7 0h4v14h-4z"/></svg></button><button id="record-prev" aria-label="${t('flow.prevLabel')}">${t('common.prev')}</button><button id="record-next" aria-label="${t('flow.nextLabel')}">${t('common.next')}</button><button id="record-moment" title="${t('moment.fromTimelineTitle')}">${t('moment.fromTimeline')}</button><label>${t('flow.speed')} <select id="record-speed"><option value="1">1×</option><option value="4">4×</option><option value="16" selected>16×</option><option value="64">64×</option></select></label><output id="record-clock" aria-label="${t('flow.clock')}"></output></div>
         <input id="record-seek" type="range" min="0" step="0.01" value="0" aria-label="${t('flow.seek')}">
         ${activity||`<details class="field-windows flow-overview" data-section="field-activity" open><summary>${t('flow.activity')} </summary>${why(fieldWhy)}</details>`}
       </div>
@@ -325,6 +325,29 @@
     root.querySelector('#record-prev').addEventListener('click',()=>{stop();cursor=[...events].reverse().find(e=>e.seconds<cursor)?.seconds??start;drawPlayer();});
     root.querySelector('#record-next').addEventListener('click',()=>{stop();cursor=events.find(e=>e.seconds>cursor)?.seconds??end;drawPlayer();});
     drawPlayer();
+    // APP-37: the moment review (복기 tab). Its time and the timeline's position are tied both ways: an evidence
+    // time opens the timeline there, and the timeline's button opens the review at the current position.
+    const M=window.SSAPOMoment,momentBody=root.querySelector('#moment-body'),momentSeek=root.querySelector('#moment-seek'),momentTime=root.querySelector('#moment-time');
+    if(M&&momentBody&&momentSeek&&momentTime){
+      const showMoment=seconds=>{
+        const at=Math.max(0,Math.min(Number(momentSeek.max)||0,Math.round(seconds)));
+        momentSeek.value=String(at);momentTime.value=M.clock(at);
+        momentBody.innerHTML=M.body(M.at(match.analysis,at),label);
+      };
+      momentSeek.addEventListener('input',()=>showMoment(Number(momentSeek.value)));
+      momentTime.addEventListener('change',()=>{const v=M.parseTime(momentTime.value);showMoment(v===null?Number(momentSeek.value):v);});
+      momentTime.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();momentTime.blur();}});
+      root.querySelectorAll('[data-moment-step]').forEach(b=>b.addEventListener('click',()=>showMoment(Number(momentSeek.value)+Number(b.dataset.momentStep))));
+      root.querySelector('.moment')?.addEventListener('click',e=>{
+        const b=e.target.closest?.('[data-moment-seek]');if(!b)return;
+        stop();cursor=Math.max(start,Math.min(end,Number(b.dataset.momentSeek)));activate('timeline');drawPlayer();
+        tabs.find(tab=>tab.dataset.panel==='timeline')?.focus();
+      });
+      root.querySelector('#record-moment')?.addEventListener('click',()=>{
+        stop();showMoment(cursor);activate('summary');
+        root.querySelector('.moment')?.scrollIntoView?.({block:'start'});momentTime.focus?.();
+      });
+    }
     const fieldPlot=root.querySelector('#field-time-plot');
     if(fieldPlot){
       const maximum=Number(fieldPlot.dataset.duration);
@@ -706,7 +729,7 @@
     const matchup=window.SSAPOCivMatchup?.mount(a?.civilization||m.civilization,other?.civilization||(m.players||[]).find(p=>!p.is_self)?.civilization,a?{duration:a.duration_game_seconds,mine:a.metrics,theirs:other?.metrics,result:m.result}:null)||'';
     const tabs=['summary','numbers','ages','production','timeline'].map(id=>[id,t('tab.'+id)]);
     return header+`<nav class="review-tabs" role="tablist" aria-label="${t('tab.label')}">${tabs.map(([id,title],i)=>`<button role="tab" id="tab-${id}" aria-controls="panel-${id}" aria-selected="${i===0}" tabindex="${i===0?0:-1}" data-panel="${id}">${title}</button>`).join('')}</nav><div class="review-body">`
-      +`<section id="panel-summary" role="tabpanel" aria-labelledby="tab-summary" tabindex="0">${verdictCard(m)}${H?.section(a?.housing,housingWhy)||''}${ageGaps(mine,theirs,none)}${R?.render(ranked,true,none)||''}${renderReview(m,none)}${matchup}${renderBasics(mine,theirs,other)}</section>`
+      +`<section id="panel-summary" role="tabpanel" aria-labelledby="tab-summary" tabindex="0">${verdictCard(m)}${H?.section(a?.housing,housingWhy)||''}${ageGaps(mine,theirs,none)}${window.SSAPOMoment?.section(a,none,label)||''}${R?.render(ranked,true,none)||''}${renderReview(m,none)}${matchup}${renderBasics(mine,theirs,other)}</section>`
       +`<section id="panel-numbers" role="tabpanel" aria-labelledby="tab-numbers" tabindex="0" hidden>${R?.render(ranked,false,none)||''}${curve||emptySection('state-curve','state-curve',t('curve.title'),none||curveWhy(a))}${income||window.SSAPOEngineIncome?.renderEmpty(none||incomeWhy(a))||''}${renderNumbersPanel(a?.review,mine,theirs,other,none||t('why.oldNumbers',{rev:revOf(a)||'?'}))}</section>`
       +`<section id="panel-ages" role="tabpanel" aria-labelledby="tab-ages" tabindex="0" hidden>${renderAgePanel(mine,theirs,other,ranked,a?.housing,none,a)}</section>`
       +`<section id="panel-production" role="tabpanel" aria-labelledby="tab-production" tabindex="0" hidden>${renderProductionPanel()}</section>`
