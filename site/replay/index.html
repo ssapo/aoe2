@@ -3,21 +3,22 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#19251f">
+<meta name="theme-color" content="#121a16">
 <title>엔진 재생 · AoE2 리플 분석</title>
 <link rel="icon" href="../icon.svg" type="image/svg+xml">
 <style>
-  :root { --bg: #14161a; --panel: #1e2127; --text: #e6e6e6; --muted: #9aa0a6; --ok: #3fb950; --bad: #f85149; --warn: #d29922; --accent: #58a6ff; }
+  :root { color-scheme: dark; --bg: #121a16; --panel: #1b2720; --text: #e9f1ea; --muted: #aebfb2; --ok: #a5dda9; --bad: #f2a89b; --warn: #ecca94; --accent: #a4c9f1; --control: #28382e; --line: #536b5b; }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 system-ui, sans-serif; }
-  header { padding: 10px 16px; background: var(--panel); display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+  header { padding: 14px 16px; background: var(--panel); border-bottom: 1px solid #36483c; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
   header h1 { font-size: 17px; margin: 0; }
   header a { color: var(--accent); text-decoration: none; }
   main { display: flex; flex-wrap: wrap; gap: 16px; padding: 12px 16px; }
-  #setup { width: 100%; background: var(--panel); border-radius: 8px; padding: 10px 14px; }
+  #setup { width: 100%; background: var(--panel); border-radius: 8px; padding: 10px 14px; overflow-wrap: anywhere; }
   #setup h2 { font-size: 14px; margin: 4px 0 6px; }
   #setup .step { margin: 8px 0 12px; }
-  #setup code { background: #2d333b; padding: 1px 5px; border-radius: 4px; font-size: 12px; }
+  #setup code { background: var(--control); padding: 1px 5px; border-radius: 4px; font-size: 12px; }
+  #setup input[type=file] { max-width: 100%; }
   .ok { color: var(--ok); } .bad { color: var(--bad); } .warn { color: var(--warn); }
   #stage { position: relative; width: min(100%, max(820px, calc(100vw - 520px)), 88vh); aspect-ratio: 1 / 1; }
   #stage:fullscreen { width: 100vw; height: 100vh; aspect-ratio: auto; background: #0d0f12; }
@@ -30,8 +31,10 @@
   #zoomInfo { position: absolute; right: 8px; bottom: 8px; color: var(--muted); font-size: 11px; pointer-events: none; }
   #side { flex: 1; min-width: 260px; max-width: 440px; }
   .row { display: flex; align-items: center; gap: 8px; margin: 8px 0; flex-wrap: wrap; }
-  button { background: #2d333b; color: var(--text); border: 1px solid #444c56; border-radius: 6px; padding: 6px 12px; cursor: pointer; font: inherit; }
-  button.primary { background: #238636; border-color: #2ea043; }
+  #setup .row label { min-width: 0; }
+  button { background: var(--control); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 6px 12px; cursor: pointer; font: inherit; }
+  button.primary { background: var(--ok); border-color: var(--ok); color: #17271c; }
+  button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
   button:disabled { opacity: .5; cursor: default; }
   #clock { font: 600 28px/1 ui-monospace, monospace; }
   #clockMark { font-size: 13px; margin-left: 8px; }
@@ -45,9 +48,9 @@
   #players b { display: inline-block; width: 14px; height: 14px; border-radius: 3px; }
   small, .note { color: var(--muted); }
   #player[hidden] { display: none; }
-  .demo { width: 100%; background: #17301f; border: 1px solid #2ea043; border-radius: 8px; padding: 4px 14px; }
+  .demo { width: 100%; background: #253b2d; border: 1px solid var(--line); border-radius: 8px; padding: 4px 14px; }
   .demo p { margin: 8px 0; }
-  .demo a { color: #7ee2a8; }
+  .demo a { color: var(--ok); }
   .demo-pick span { display: inline-flex; flex-wrap: wrap; gap: 4px 14px; }
 </style>
 </head>

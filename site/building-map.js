@@ -118,10 +118,10 @@
     const size=data.size,scale=120/size;
     const pos=(x,y)=>project(x*scale,y*scale,120);
     const back=document.createElement('canvas');back.width=720;back.height=420;
-    const bg=back.getContext('2d');bg.fillStyle='#eef1e8';bg.fillRect(0,0,720,420);
+    const bg=back.getContext('2d');bg.fillStyle='#152019';bg.fillRect(0,0,720,420);
     let index=0;
     for(const [terrain,elevation,count] of data.terrain_runs){
-      bg.fillStyle=data.terrain_names?.[terrain]?.colors?.level||'#879481';
+      bg.fillStyle=data.terrain_names?.[terrain]?.colors?.level||'#6b7a64';
       for(let i=0;i<count;i++,index++){
         const x=index%size,y=Math.floor(index/size),a=pos(x,y),b=pos(x+1,y),c=pos(x+1,y+1),d=pos(x,y+1);
         bg.beginPath();bg.moveTo(a.x,a.y);bg.lineTo(b.x,b.y);bg.lineTo(c.x,c.y);bg.lineTo(d.x,d.y);bg.closePath();bg.fill();
