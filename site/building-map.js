@@ -105,7 +105,7 @@
   // at least 22 CSS px around a marker, so a fingertip does not have to land on it.
   const hitRadius=cssScale=>Math.max(18,22/(cssScale>0?cssScale:1));
   const stackRadius=cssScale=>Math.max(8,5/(cssScale>0?cssScale:1));
-  const SIDE={mine:'#64f28d',theirs:'#ff6f70'},RESOURCE={gold:'#f1cb3e',stone:'#c1c7ce',berries:'#b34dc8'};
+  const SIDE={mine:'#d2aaff',theirs:'#ff6f70'},RESOURCE={gold:'#f1cb3e',stone:'#c1c7ce',berries:'#b34dc8'};
   const RESOURCE_NAME={gold:'금',stone:'돌',berries:'열매'};
   function legendHtml(items){
     const swatch=(shape,color)=>`<i class="key-${shape}" style="background:${color}"></i>`;
@@ -118,7 +118,7 @@
     const size=data.size,scale=120/size;
     const pos=(x,y)=>project(x*scale,y*scale,120);
     const back=document.createElement('canvas');back.width=720;back.height=420;
-    const bg=back.getContext('2d');bg.fillStyle='#152019';bg.fillRect(0,0,720,420);
+    const bg=back.getContext('2d');bg.fillStyle='#1c1c20';bg.fillRect(0,0,720,420);
     let index=0;
     for(const [terrain,elevation,count] of data.terrain_runs){
       bg.fillStyle=data.terrain_names?.[terrain]?.colors?.level||'#6b7a64';
@@ -145,7 +145,7 @@
     function ring(count){
       const picked=count>0?hits.slice(-count).find(h=>h.key===selectedKey):null;if(!picked)return;
       const r=Math.max(picked.reach||0,7/zoom);
-      for(const [width,color] of [[3,'#102117'],[1.5,'#fff']]){ctx.beginPath();ctx.arc(picked.x,picked.y,r,0,Math.PI*2);ctx.lineWidth=width/zoom;ctx.strokeStyle=color;ctx.stroke();}
+      for(const [width,color] of [[3,'#100e13'],[1.5,'#fff']]){ctx.beginPath();ctx.arc(picked.x,picked.y,r,0,Math.PI*2);ctx.lineWidth=width/zoom;ctx.strokeStyle=color;ctx.stroke();}
     }
     function draw(time){
       lastTime=time;ctx.clearRect(0,0,720,420);ctx.save();
@@ -161,7 +161,7 @@
       for(const e of buildings){
         if(!isWallPiece(e.label))continue;
         const p=pos(e.x,e.y),r=/gate/i.test(e.label)?2:1.5;
-        ctx.fillStyle=sideColor(e);ctx.strokeStyle='#18271e';ctx.lineWidth=.5/zoom;
+        ctx.fillStyle=sideColor(e);ctx.strokeStyle='#17151a';ctx.lineWidth=.5/zoom;
         ctx.fillRect(p.x-r,p.y-r,r*2,r*2);ctx.strokeRect(p.x-r,p.y-r,r*2,r*2);
         hit(p,e,r+2);
       }
@@ -169,7 +169,7 @@
       for(const e of buildings){
         if(isWallPiece(e.label))continue;
         const p=pos(e.x,e.y),isNew=!e.initial&&time-e.seconds<15;
-        ctx.fillStyle=sideColor(e);ctx.strokeStyle=e.initial?'#fff':'#18271e';ctx.lineWidth=1/zoom;
+        ctx.fillStyle=sideColor(e);ctx.strokeStyle=e.initial?'#fff':'#17151a';ctx.lineWidth=1/zoom;
         const shape=markerShape(e.label,scale,minHalfWidth),{hw,hh}=shape;
         if(shape.diamond){
           diamond(p,hw,hh);ctx.fill();ctx.stroke();
@@ -194,7 +194,7 @@
       // Rarer buildings first, then the newest request, so a crowded spot names what was added last.
       labels.sort((a,b)=>labelRank(a.event)-labelRank(b.event)||b.event.seconds-a.event.seconds);
       const shown=placeLabels(labels,markers,1,font*.15);
-      ctx.lineJoin='round';ctx.lineWidth=Math.max(2,font/6)/zoom;ctx.strokeStyle='#102117';ctx.fillStyle='#fff';
+      ctx.lineJoin='round';ctx.lineWidth=Math.max(2,font/6)/zoom;ctx.strokeStyle='#100e13';ctx.fillStyle='#fff';
       for(const [i,l] of labels.entries())if(shown[i]){ctx.strokeText(l.text,l.x,l.y);ctx.fillText(l.text,l.x,l.y);}
       ctx.textBaseline='alphabetic';
       const kept=labels.filter((_,i)=>shown[i]).map(l=>({box:l.box})),unitLabels=[];
@@ -203,11 +203,11 @@
         const radius=(6+(Number.isInteger(count)&&count>0?Math.log2(count+1)*2:0))/zoom;
         ctx.globalAlpha=.8*(1-(time-e.seconds)/30);
         ctx.beginPath();ctx.arc(p.x,p.y,radius,0,Math.PI*2);
-        ctx.fillStyle=e.side==='mine'?'#3fe47c':'#ff656b';ctx.fill();
+        ctx.fillStyle=sideColor(e);ctx.fill();
         ctx.strokeStyle='#fff7dc';ctx.lineWidth=1/zoom;ctx.stroke();
         if(Number.isInteger(count)&&count>1){
           ctx.font=`bold ${10/zoom}px sans-serif`;ctx.textAlign='center';ctx.textBaseline='middle';
-          ctx.lineWidth=2/zoom;ctx.strokeStyle='#15231a';ctx.strokeText(String(count),p.x,p.y);
+          ctx.lineWidth=2/zoom;ctx.strokeStyle='#151317';ctx.strokeText(String(count),p.x,p.y);
           ctx.fillStyle='#fff';ctx.fillText(String(count),p.x,p.y);ctx.textBaseline='alphabetic';
         }
         const s=screen(p);
@@ -225,7 +225,7 @@
       ctx.textAlign='left';ctx.textBaseline='middle';ctx.lineJoin='round';
       for(const [i,l] of unitLabels.entries())if(unitShown[i]){
         ctx.globalAlpha=Math.max(.35,l.alpha);ctx.font=`bold ${l.font/zoom}px sans-serif`;
-        ctx.lineWidth=Math.max(2,l.font/6)/zoom;ctx.strokeStyle='#102117';ctx.fillStyle='#fff';
+        ctx.lineWidth=Math.max(2,l.font/6)/zoom;ctx.strokeStyle='#100e13';ctx.fillStyle='#fff';
         ctx.strokeText(l.text,l.x,l.y);ctx.fillText(l.text,l.x,l.y);
       }
       ctx.textAlign='center';ctx.textBaseline='alphabetic';

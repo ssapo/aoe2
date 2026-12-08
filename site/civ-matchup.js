@@ -890,7 +890,7 @@
       +`<div class="mc-agepanel" role="tabpanel" data-age="all" aria-label="경기 전체" hidden>${armySection(ref,M,'all',opt,reason)}</div>`;
     const minutes=decided?Math.max(1,Math.round(ctx.spent/60)):0;
     return `<div class="matchup-card"><div class="mc-head"><span class="mc-kicker">MATCHUP · ${esc(me)}</span><strong class="mc-vs">VS ${esc(them)}</strong>`
-      +`<span class="mc-legend"><span><span class="mc-key mc-key-mine"></span>초록 = 내 ${esc(me)}</span><span><span class="mc-key mc-key-theirs"></span>빨강 = 상대 ${esc(them)}</span><span>칼끝 = 맞는 쪽</span></span></div>`
+      +`<span class="mc-legend"><span><span class="mc-key mc-key-mine"></span>연보라 = 내 ${esc(me)}</span><span><span class="mc-key mc-key-theirs"></span>빨강 = 상대 ${esc(them)}</span><span>칼끝 = 맞는 쪽</span></span></div>`
       +`<div class="mc-ages" role="tablist" aria-label="시대별 매치업">${tabs}</div>`
       +`<p class="mc-decided" data-section="mc-decided">${decided?`이 경기는 ${AGE_KO[ctx.open]}시대에서 갈렸어요 — 가장 오래 이어진 시대(약 ${minutes}분)`:'양쪽 시대 도달 기록이 없어 이 경기를 가른 시대를 정할 수 없어요 — 성주시대를 먼저 보여 줘요'}</p>`
       +`<p class="mc-flow" data-section="mc-flow"><b>흐름</b>${esc(flow||flowWhy)}</p>`
