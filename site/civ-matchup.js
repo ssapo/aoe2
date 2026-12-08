@@ -396,8 +396,34 @@
       +section('mc-counter','✓','추천 대응',noneP(text))+section('mc-gap','i','상대 기술적 빈틈',noneP(text))
       +`<details class="matchup-more mc-agemore" data-section="mc-calc"><summary>자세히 — ${AGE_KO[age]}시대 계산에 넣은 것</summary>${noneP(text)}</details>`;
   }
-  function agePanel(ref,mine,theirs,age,made){
-    const s=summary(ref,mine,theirs,age,made);
+  function compositionAnswers(ref,mine,theirs,age,summary){
+    const threats=summary.threats.filter(t=>t.made>=3);
+    if(!threats.length)return [];
+    const candidates=summary.myArmy.map(({final:unit})=>({unit,matchups:threats.map(t=>
+      pair(ref,unit,t.unit,statAt(ref,mine,unit,age),statAt(ref,theirs,t.unit,age)))}));
+    const describe=(candidate,targets)=>({unit:candidate.unit,targets,
+      risks:threats.filter((_,j)=>candidate.matchups[j].edge<=-0.5),
+      evidence:threats.map((t,j)=>({target:t.unit,...candidate.matchups[j]}))});
+    const answers=new Map();
+    for(const [i,threat] of threats.entries()){
+      // First find a good answer to this unit, then favor answers with fewer bad matchups in its support.
+      const score=({matchups})=>Math.min(2,matchups[i].edge)+matchups.reduce((n,p,j)=>
+        j===i?n:n+Math.max(-2,Math.min(1,p.edge))/2,0);
+      const best=candidates.filter(c=>c.matchups[i].edge>=0.5).sort((a,b)=>score(b)-score(a))[0];
+      if(!best)continue;
+      if(!answers.has(best.unit))answers.set(best.unit,describe(best,[]));
+      answers.get(best.unit).targets.push(threat);
+    }
+    // If one answer covers the mix, show a stronger but riskier option for the main threat on its own.
+    if(answers.size===1){
+      const mixed=[...answers.values()][0];
+      const specialist=candidates.filter(c=>c.matchups[0].edge>=Math.max(0.5,mixed.evidence[0].edge+0.5)
+        &&c.matchups.slice(1).some(p=>p.edge<=-0.5)).sort((a,b)=>b.matchups[0].edge-a.matchups[0].edge)[0];
+      if(specialist)answers.set(specialist.unit,describe(specialist,[threats[0]]));
+    }
+    return [...answers.values()];
+  }
+  function agePanel(ref,mine,theirs,age,s,answers){
     if(!s)return emptyAgeRows(age,'이 시대 계산에 필요한 기술표가 없어요');
     const them=civLabel(ref,theirs),me=civLabel(ref,mine);
     const S=(civ,id)=>statAt(ref,civ,id,age);
@@ -419,13 +445,21 @@
       return line('',visual,name,why||(t.made?'이 시대에 상대가 만든 병종':'완전 승급 계열'),[won?pairTip(ref,t.unit,best.target,best,'theirs'):unitTip(ref,t.unit,'theirs',[],[],S(theirs,t.unit)),t.unique?'고유 유닛':'',boostText(t.boost),
         t.made?`상대가 이 시대에 이 계열 생산 명령 ${t.made}기 (명령 기준 — 취소·자원 부족·생존은 리플에 없음)`:''].filter(Boolean).join('\n'),badge);
     })):none('뚜렷한 것 없음');
-    // recommend: my line hitting their threat; a missing counter upgrade on their side is said too
-    const recommend=s.recommend.length?list(s.recommend.map(r=>{
-      const p=r.vs[0],ans=r.answer,gap=ans&&ans.line.status==='partial'?`${them}에는 ${unitName(ref,ans.line.top)}${josa(unitName(ref,ans.line.top),'이','가')} 없음`:'';
-      const why=[`${unitName(ref,p.target)}에 ${pairSentence(ref,p)}`,gap].filter(Boolean).join(' · ');
-      return line('',pairVisual(ref,r.unit,'mine',p.target,p,false),unitName(ref,r.unit),why,
-        [pairTip(ref,r.unit,p.target,p,'mine'),r.full?'':'(이 시대 최종 업그레이드 아님)',answerText(ref,ans)].filter(Boolean).join('\n'));
-    })):none('상대 핵심 병종에 앞서는 계열 없음');
+    const names=threats=>threats.map(t=>unitName(ref,t.unit)).join('·');
+    const recommend=answers.length?list(answers.map(r=>{
+      const when=r.targets.length>1?`상대가 ${names(r.targets)} 조합으로 가면 섞어볼 만해요.`:
+        `상대가 ${names(r.targets)} 위주로 낼 때 섞어볼 만해요.`;
+      const caution=r.risks.length?` ${names(r.risks)}도 많으면 이 병종만 늘리기엔 불리해요.`:'';
+      const evidence=r.evidence.map(p=>p.edge>=0?pairTip(ref,r.unit,p.target,p,'mine'):
+        pairTip(ref,p.target,r.unit,pair(ref,p.target,r.unit,S(theirs,p.target),S(mine,r.unit)),'theirs'));
+      return line('',`<span class="mc-pair">${icon(ref,'u',r.unit,{side:'mine',noTip:true})}</span>`,
+        unitName(ref,r.unit),when+caution,evidence.join('\n\n'));
+    })):none(s.threats.some(t=>t.made>=3)?'기록된 주력에 뚜렷하게 앞서는 병종을 찾지 못했어요':'이 시대에 상대 주력을 판단할 생산 명령이 부족해요');
+    const calcAnswers=answers.length?`<p class="compact-note">추천은 상대 생산 명령이 많은 계열을 최대 3개 골라 각각 1:1로 비교했어요. 같은 자원을 썼을 때의 추정치예요.</p>${list(answers.map(r=>{
+      const pairs=r.evidence.filter(p=>Math.abs(p.edge)>=0.5);
+      return `<p class="mc-none"><b>${esc(unitName(ref,r.unit))}</b> · ${pairs.map(p=>
+        `${esc(unitName(ref,p.target))} 상대로 ${esc(times(Math.abs(p.edge)))}배 ${p.edge>0?'유리':'불리'}`).join(' · ')}</p>`;
+    }))}`:'';
     // gaps: icon + words, at most four; the rest behind one more chip; army lines first, key techs, siege last
     const g=s.gaps,siege=id=>buildingOf(ref,id)===49;
     const lineItems=[...g.lines.map(r=>['u',r,`${unitName(ref,r)} 계열 없음`]),...g.tops.map(id=>['u',id,`${unitName(ref,id)} 없음`])];
@@ -443,7 +477,8 @@
     const row=(label,a,b)=>`<tr><th scope="row">${esc(label)}</th><td>${a}</td><td>${b}</td></tr>`;
     const details=`<details class="matchup-more mc-agemore" data-section="mc-calc"><summary>자세히 — ${AGE_KO[age]}시대 계산에 넣은 것</summary><div class="table-scroll"><table class="timeline matchup-table matchup-grid"><thead><tr><th scope="col"></th><th scope="col">나 · ${esc(me)}</th><th scope="col">상대 · ${esc(them)}</th></tr></thead><tbody>`
       +row('유닛',units(mine,'mine',s.myArmy),units(theirs,'theirs',s.theirArmy))+row('업그레이드',techs(mine,'mine'),techs(theirs,'theirs'))+'</tbody></table></div>'
-      +'<p class="compact-note">유닛 = 이 시대에 만들 수 있는 계열의 가장 높은 단계(공성·수도사 제외). 업그레이드 = 이 시대까지 연구할 수 있는 대장간·혈통·사육술·엄지 반지·파르티아 병법·종자·화학 중 그 문명에 있는 것, 모두 했다고 봄. 아이콘을 누르면 그 시대 수치.</p></details>';
+      +'<p class="compact-note">유닛 = 이 시대에 만들 수 있는 계열의 가장 높은 단계(공성·수도사 제외). 업그레이드 = 이 시대까지 연구할 수 있는 대장간·혈통·사육술·엄지 반지·파르티아 병법·종자·화학 중 그 문명에 있는 것, 모두 했다고 봄. 아이콘을 누르면 그 시대 수치.</p>'
+      +calcAnswers+'</details>';
     return section('mc-avoid','!','피해야 할 병력 구성',avoid)+section('mc-threat','▲','상대 핵심 위협',threats)
       +section('mc-counter','✓','추천 대응',recommend)+section('mc-gap','i','상대 기술적 빈틈',gaps)+details;
   }
@@ -802,7 +837,7 @@
   }
   // the "실제 병력" block of a tab: both sides' production, main-line pairs, folded upgrades (and 5-minute bands)
   // APP-19: the headline box when one side had (almost) no army in this age — replaces the empty pair section
-  function gapBox(ref,M,V,g,opt){
+  function gapBox(ref,M,V,g,opt,answers){
     const [a,b]=M.sides,decided=opt?.decided===V.age,result=opt?.result;
     const head=`<p class="mc-gaphead">${esc(gapSentence(ref,V,g,decided,result))}</p>`;
     const stat=`군사 비중(주민 대비) 나 ${Math.round(g.share[0]*100)}% · 상대 ${Math.round(g.share[1]*100)}% · 분당 군사 명령 나 ${g.perMin[0].toFixed(1)} · 상대 ${g.perMin[1].toFixed(1)}`;
@@ -818,12 +853,11 @@
     const went=[V.pa.vill?`<span class="mc-vill" tabindex="0" data-tip="${esc(`내 주민 생산 명령 ${V.pa.vill}`)}">주민 ${V.pa.vill}</span>`:'',
       builds?`<span class="mc-vill" tabindex="0" data-tip="${esc(`내 건물 짓기 명령 ${builds} (집·성벽 포함, 명령 기준)`)}">건물 ${builds}</span>`:'',
       V.ra.length?`<span class="mc-vill" tabindex="0" data-tip="${esc(`내 연구 명령 ${V.ra.length}: ${V.ra.map(r=>r.kind==='u'?unitName(ref,r.id):r.kind==='t'?techName(ref,r.id):r.label).join(', ')}`)}">연구 ${V.ra.length}</span>`:'',mineChips].filter(Boolean).join('');
-    // what to make then: this age's recommended answers (my lines available then) against what they actually made
-    const s=summary(ref,a.civ,b.civ,V.age,madeByRoot(ref,b.civ,opt?.made?.[V.age]));
-    const rec=(s?.recommend||[]).map(r=>{const p=r.vs[0];return icon(ref,'u',r.unit,{side:'mine',label:true,tip:pairTip(ref,r.unit,p.target,p,'mine')});}).join('');
+    const rec=answers.map(r=>icon(ref,'u',r.unit,{side:'mine',label:true,
+      tip:`대응 대상: ${r.targets.map(t=>unitName(ref,t.unit)).join('·')}${r.risks.length?`\n단독으로 쓰기 어려운 상대: ${r.risks.map(t=>unitName(ref,t.unit)).join('·')}`:''}`})).join('');
     return armyBox('mine',head
       +row('상대 병력',when)+row('내 생산',went||'<span class="mc-none">명령 없음</span>')
-      +row('이때 이걸 뽑았어야',rec||'<span class="mc-none">이 시대 추천 대응 없음</span>')
+      +row('대응 후보',rec||'<span class="mc-none">이 시대 추천 대응 없음</span>')
       +`<p class="mc-gapnote" tabindex="0" data-tip="${esc(QUEUE_NOTE)}">${esc(stat)}</p>`);
   }
   // (the gap headline already holds both counts, so the label shows them only for the plain headlines)
@@ -847,7 +881,7 @@
     if(pairs)return armyBox('plain',head('양쪽 모두 병력이 있었어요 — 아래에서 주력끼리 1:1로 맞대어 봐요'),n);
     return armyBox('plain',head(`${ageWord}엔 양쪽 병력 차이가 크지 않았어요 — 3기 이상 뽑은 주력이 한쪽에 없어 1:1로 맞대지 않아요`),n);
   }
-  function armySection(ref,M,age,opt,reason){
+  function armySection(ref,M,age,opt,reason,V,answers){
     const span=age==='all'?'경기 전체':`${AGE_KO[age]}시대`,title=`실제 생산 명령 — ${span}`;
     const upSummary=`업그레이드 연구 명령${age==='all'?' · 5분 단위 생산':''} — ${span}`;
     if(!M){
@@ -857,7 +891,7 @@
         +`<div class="mc-pairs" data-section="mc-pairs"><h5 class="mc-subhead">주력끼리 1:1</h5>${noneP(r)}</div>`
         +`<details class="matchup-more mc-agemore" data-section="mc-upgrades"><summary>${esc(upSummary)}</summary>${noneP(r)}</details>`);
     }
-    const V=ageView(ref,M,age),[a,b]=M.sides;
+    const [a,b]=M.sides;
     const g=age==='all'?null:armyGap(V);
     const sa=V.wa?sideState(ref,a.res,a.reach,V.wa[1]):null,sb=V.wb?sideState(ref,b.res,b.reach,V.wb[1]):null;
     const when=[V.wa?`나 ${mmss(V.wa[0])}~${mmss(V.wa[1])}`:'나 도달 안 함',V.wb?`상대 ${mmss(V.wb[0])}~${mmss(V.wb[1])}`:'상대 도달 안 함'].join(' · ');
@@ -865,7 +899,7 @@
       :!V.pa||!V.pb?'양쪽 모두 이 시대에 들어가야 맞대어 봐요':'양쪽 다 3기 이상 명령한 군사 계열이 있어야 맞대어 봐요';
     const pairs=`<div class="mc-pairs" data-section="mc-pairs"><h5 class="mc-subhead">주력끼리 1:1 — 그때까지 실제로 낸 업그레이드로</h5>${V.pairs.length?`<div class="mc-lines">${V.pairs.map(x=>pairLine(ref,x)).join('')}</div>`:noneP(why)}</div>`;
     const prods=`<div class="mc-prods" data-section="mc-prods">${prodRow(ref,'mine',V.pa,V.wa,sa)+prodRow(ref,'theirs',V.pb,V.wb,sb)}</div>`;
-    const box=g?gapBox(ref,M,V,g,opt):plainBox(ref,V,age,V.pairs.length>0);
+    const box=g?gapBox(ref,M,V,g,opt,answers):plainBox(ref,V,age,V.pairs.length>0);
     const details=`<details class="matchup-more mc-agemore" data-section="mc-upgrades"><summary>${esc(upSummary)}</summary>${upgradeTable(ref,V.ra,V.rb,{res:[a.res,b.res],end:[V.wa?V.wa[1]:Infinity,V.wb?V.wb[1]:Infinity]})}`
       +(age==='all'?`<h4 class="matchup-heading">5분 단위 생산 명령</h4>${bandTable(ref,M)}`:'')
       +'<p class="compact-note">전투·경제 열 줄 = 이 구간 끝까지 올린 단계(전투·나무·농장 0~3, 금·돌 채광·수레 0~2)와 그 단계의 명령 시각. 유닛 계열 승급·베틀·고유 기술은 이름 그대로, 아이콘 아래 = 연구 명령 시각(완료 아님). 시각 규칙(복기 카드와 같음): 같은 연구를 몇 초 안에 다시 누른 것은 한 번으로, 한참 뒤 다시 누른 것은 앞 명령이 취소된 것으로 보고 마지막 명령 시각을 써요. 문명이 무료로 받는 기술은 명령이 없어 빠져요(그 줄은 실제보다 낮은 단계로 보일 수 있음).</p></details>';
@@ -883,11 +917,17 @@
     // APP-17: both sides' actual production and research commands, on top of each age tab and in an "전체" tab
     const M=known&&ctx?armyModel(ref,[mine,theirs],ctx?.army):null,flow=M?flowSentence(ref,M,ctx?.open,ctx?.result):'';
     const flowWhy=reason||(M?'이 경기를 가른 시대엔 흐름을 말할 만큼 양쪽 생산·연구 명령이 없어요':'생산 명령 기록이 없어 흐름 문장을 만들 수 없어요');
-    const opt={decided:decided?ctx.open:null,result:ctx?.result,made:ctx?.made};
+    const opt={decided:decided?ctx.open:null,result:ctx?.result};
     const tabs=AGES.map(a=>`<button type="button" role="tab" class="mc-agetab" data-age="${a}" aria-selected="${a===open}">${AGE_KO[a]}${decided&&a===ctx.open?'<small>이 경기</small>':''}</button>`).join('')
       +'<button type="button" role="tab" class="mc-agetab" data-age="all" aria-selected="false">전체<small>실제 명령</small></button>';
-    const panels=AGES.map(a=>`<div class="mc-agepanel" role="tabpanel" data-age="${a}" aria-label="${AGE_KO[a]}시대"${a===open?'':' hidden'}>${armySection(ref,M,a,opt,reason)}${known?agePanel(ref,mine,theirs,a,madeByRoot(ref,theirs,ctx?.made?.[a])):emptyAgeRows(a,reason)}</div>`).join('')
-      +`<div class="mc-agepanel" role="tabpanel" data-age="all" aria-label="경기 전체" hidden>${armySection(ref,M,'all',opt,reason)}</div>`;
+    const panels=AGES.map(a=>{
+      const view=M?ageView(ref,M,a):null;
+      const made=view?Object.fromEntries((view.pb?.rows||[]).filter(r=>r.root!=null).map(r=>[r.root,r.n])):madeByRoot(ref,theirs,ctx?.made?.[a]);
+      const matchup=known?summary(ref,mine,theirs,a,made):null;
+      const answers=matchup?compositionAnswers(ref,mine,theirs,a,matchup):[];
+      return `<div class="mc-agepanel" role="tabpanel" data-age="${a}" aria-label="${AGE_KO[a]}시대"${a===open?'':' hidden'}>${armySection(ref,M,a,opt,reason,view,answers)}${known?agePanel(ref,mine,theirs,a,matchup,answers):emptyAgeRows(a,reason)}</div>`;
+    }).join('')
+      +`<div class="mc-agepanel" role="tabpanel" data-age="all" aria-label="경기 전체" hidden>${armySection(ref,M,'all',opt,reason,M?ageView(ref,M,'all'):null)}</div>`;
     const minutes=decided?Math.max(1,Math.round(ctx.spent/60)):0;
     return `<div class="matchup-card"><div class="mc-head"><span class="mc-kicker">MATCHUP · ${esc(me)}</span><strong class="mc-vs">VS ${esc(them)}</strong>`
       +`<span class="mc-legend"><span><span class="mc-key mc-key-mine"></span>연보라 = 내 ${esc(me)}</span><span><span class="mc-key mc-key-theirs"></span>빨강 = 상대 ${esc(them)}</span><span>칼끝 = 맞는 쪽</span></span></div>`

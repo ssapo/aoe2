@@ -156,8 +156,7 @@ test('summary card html: rows read as sentences, sword between same-size icons, 
   const text=p4.replace(/<svg[\s\S]*?<\/svg>/g,'').replace(/<details[\s\S]*?<\/details>/g,'').replace(/<[^>]+>/g,' ').replace(/\s+/g,' ');
   // every row: bold name + one plain sentence, readable without the mouse (Imperial Age values)
   assert.ok(text.includes('아바레스트병만 모으기 몽골인 정예 만구다이가 같은 자원이면 1.5배 유리'));
-  assert.ok(text.includes('미늘창병 후사르에 한 대당 +32 추가 피해(기병)'));
-  assert.ok(text.includes('정예 전투 코끼리 정예 만구다이에 같은 자원이면 3.2배 유리 · 몽골인에는 미늘창병이 없음'));
+  assert.ok(text.includes('이 시대에 상대 주력을 판단할 생산 명령이 부족해요'));
   assert.ok(text.includes('정예 만구다이 몽골인 보너스로 공격 속도 강화'));
   // gaps: icon + words, four at most, the rest behind one chip
   assert.ok(text.includes('총통병 계열 없음')&&text.includes('미늘창병 없음')&&text.includes('외 2개'));
@@ -173,7 +172,7 @@ test('summary card html: rows read as sentences, sword between same-size icons, 
   assert.ok(!card.includes('mc-chip'));                      // no arrow-and-number chips left
   assert.ok(card.includes(`src="assets/units/${ref.nodes.u441.icon}.png"`));
   // the row's tooltip: whose unit is whose, why the bonus applies, the 1-on-1 numbers with Imperial upgrades
-  assert.ok(p4.includes("data-tip=\"내 미늘창병 → 상대 후사르\n타격당 피해 38 (추가 피해 기병 32 포함) · 받는 피해 8\n왜: 상대 후사르는 &#39;기병&#39; 방어 클래스를 가짐 → 내 미늘창병의 추가 피해 +32 적용\n1:1로 잡는 시간: 미늘창병 7.5초 · 후사르 14.3초\n비용 60 · 80 → 같은 자원이면 내 쪽이 ×2.5 유리"));
+  assert.match(avoidRow,/data-tip="상대 정예 만구다이 → 내 아바레스트병\n타격당 피해/);
   assert.ok(card.includes('mc-legend'));
   assert.ok(card.includes('컨트롤·진형·병력 수는 제외'));
   assert.strictEqual(cm.summary(ref,'Spartans','Mongols'),null);
@@ -303,6 +302,21 @@ test('lines the opponent made are all kept, even two of one class, and names map
 const Q=(s,label,amount=1)=>({seconds:s,kind:'QUEUE',label,amount});
 const R=(s,label)=>({seconds:s,kind:'RESEARCH',label});
 const reached=(f,c,i)=>({age_checkpoints:{봉건:{reached_seconds:f},성주:{reached_seconds:c},...(i?{왕정:{reached_seconds:i}}:{})}});
+test('replay advice distinguishes a skirmisher-heavy mix from its cavalry support',()=>{
+  const cp=reached(600,900,1800);
+  const ctx=cm.context({duration:3100,mine:cp,theirs:{...cp,full_timeline:[
+    Q(1810,'Elite Skirmisher',60),Q(1810,'Elite Skirmisher',60),Q(1811,'Hussar',30),Q(1812,'Paladin',20),
+  ]}});
+  const html=cm.cardHtml(ref,'Turks','Burgundians',ctx);
+  const imperial=html.slice(html.indexOf('data-age="4" aria-label'),html.indexOf('data-age="all" aria-label'));
+  const advice=imperial.slice(imperial.indexOf('data-section="mc-counter"'),imperial.indexOf('data-section="mc-gap"'));
+  const copy=advice.replace(/<[^>]+>/g,' ').replace(/\s+/g,' ');
+  assert.match(copy,/중형 낙타 기병 상대가 정예 척후병·후사르·팔라딘 조합으로 가면/);
+  assert.match(copy,/후사르 상대가 정예 척후병 위주로 낼 때.*팔라딘도 많으면/);
+  assert.doesNotMatch(copy,/배 유리|×\d/);
+  assert.match(imperial,/상대가 실제로 뽑음 ×60/);
+  assert.doesNotMatch(imperial,/상대가 실제로 뽑음 ×120/);
+});
 test('production commands: repeated clicks are kept, exact repeats and cancels are not counted',()=>{
   const q=cm.cleanQueue([[10,'Q','Knight',1],[10.4,'Q','Knight',1],[10.42,'Q','Knight',1],[11,'Q','Knight',-1],[12,'R','Forging']]);
   assert.deepStrictEqual(q.list.map(e=>e[0]),[10,10.4]); // 0.4 s apart = a second click, queues one more
@@ -444,7 +458,7 @@ test('APP-19 sentence and card: me none in the decided age leads the block and t
   assert.ok(castle.includes('mc-gapbox mc-gapbox-mine'));
   assert.ok(castle.indexOf('mc-gapbox')<castle.indexOf('mc-prod-mine'),'the headline comes before the (folded) production rows');
   assert.ok(castle.includes('첫 명령 11:40')&&castle.includes('주민 30')&&castle.includes('건물 2')&&castle.includes('연구 1'),castle.replace(/<[^>]+>/g,' ').slice(0,900));
-  assert.ok(castle.includes('이때 이걸 뽑았어야'));
+  assert.ok(castle.includes('대응 후보'));
   // APP-20: the pair section stays, with why it is empty
   assert.ok(castle.includes('주력끼리 1:1')&&castle.includes('내 군사 계열이 3기 미만이라 맞대어 볼 주력이 없어요'));
   // the recommended units are mine and exist for Franks in Castle Age
@@ -459,7 +473,7 @@ test('APP-19 mirror and both: a short line, no empty pair section; two armies ke
   const html=cm.html(ref,'Franks','Mongols',ctx);
   const castle=html.slice(html.indexOf('data-age="3" aria-label'),html.indexOf('data-age="4" aria-label'));
   assert.ok(castle.includes('mc-gapbox mc-gapbox-theirs')&&castle.includes('상대는 병력이 거의 없었어요(군사 생산 명령 1, 내 쪽은 기사 11·경기병 4)'));
-  assert.ok(castle.includes('mc-prod-mine')&&castle.includes('주력끼리 1:1')&&!castle.includes('이때 이걸 뽑았어야'));
+  assert.ok(castle.includes('mc-prod-mine')&&castle.includes('주력끼리 1:1')&&!castle.includes('대응 후보'));
   assert.ok(html.includes('<b>흐름</b>성주시대 군사 생산 명령은 나 15 · 상대 1 — 상대 병력이 거의 없던 시대예요.'));
   const both=cm.html(ref,'Franks','Mongols',cm.context(noArmy([Q(900,'Archer')],[Q(950,'Mangudai')])));
   assert.ok(both.includes('<b>흐름</b>성주시대엔 양쪽 모두 병력이 거의 없었어요(군사 생산 명령 나 1 · 상대 1).'));
