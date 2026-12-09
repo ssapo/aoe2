@@ -339,7 +339,9 @@
       const showMoment=seconds=>{
         const at=Math.max(0,Math.min(Number(momentSeek.max)||0,Math.round(seconds)));
         momentSeek.value=String(at);momentTime.value=M.clock(at);
+        const openDetails=new Set([...momentBody.querySelectorAll('details[open]')].map(d=>d.dataset.momentDetails));
         momentBody.innerHTML=M.body(M.at(match.analysis,at),label);
+        for(const detail of momentBody.querySelectorAll('details[data-moment-details]'))detail.open=openDetails.has(detail.dataset.momentDetails);
       };
       momentSeek.addEventListener('input',()=>showMoment(Number(momentSeek.value)));
       momentTime.addEventListener('change',()=>{const v=M.parseTime(momentTime.value);showMoment(v===null?Number(momentSeek.value):v);});

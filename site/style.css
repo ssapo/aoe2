@@ -778,6 +778,12 @@ html[lang=en] .highlight strong{white-space:normal;overflow-wrap:anywhere}
 .moment-option-list{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
 .moment-option{min-width:0;padding:8px 10px;border:1px solid var(--border);border-radius:8px}
 .moment-option.first{border-color:var(--border-strong);background:var(--surface)}
+.moment-action{margin:6px 0 3px;font-size:13px;line-height:1.45;color:var(--ink);font-weight:650}
+.moment-condition{margin:3px 0;font-size:12px;line-height:1.45;color:var(--muted-strong)}
+.moment details>summary{padding:4px 0;font-size:12px;color:var(--muted-strong);cursor:pointer}
+.moment details[open]>summary{margin-bottom:5px}
+.moment-state summary strong{margin-right:5px;color:var(--ink)}
+.moment-option details dl{grid-template-columns:max-content minmax(0,1fr);column-gap:6px}
 .moment-first{margin-left:4px;padding:1px 7px;border-radius:9px;background:var(--accent);color:var(--on-accent);font-size:10px;font-weight:600;white-space:nowrap}
 .moment-tag{display:inline-block;padding:0 6px;border-radius:9px;background:var(--warning-bg);color:var(--warning);font-size:10px;font-weight:500;white-space:nowrap}
 .moment-at{padding:0 5px;border:0;border-radius:5px;background:var(--info-bg);color:var(--info);font:inherit;font-size:11px;font-variant-numeric:tabular-nums;cursor:pointer}

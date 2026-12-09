@@ -230,7 +230,12 @@
       if(first)lines.push(['do',T('moment.boomDo',{cost:costText(TOWN_CENTER)})]);
       else lines.push(['when',T('moment.boomWhen',{cost:costText(TOWN_CENTER)})]);
     }
-    return `<article class="moment-option${first?' first':''}" data-moment-option="${o.key}"><h5>${T('moment.opt.'+o.key)}${first?` <span class="moment-first">${T('moment.first')}</span>`:''}</h5><dl>${lines.map(([k,v])=>`<dt>${T('moment.line.'+k)}</dt><dd>${v}</dd>`).join('')}</dl></article>`;
+    const action=o.key==='push'&&s.siege?T('moment.brief.pushSiege',{unit:esc(name(s.siege.label))}):T('moment.brief.'+o.key);
+    const condition=o.status==='age'?T(o.key==='boom'?'moment.boomAge':'moment.statusAge'):
+      o.status==='short'?T('moment.brief.short'):T(`moment.brief.${o.key}When`,{cost:costText(o.cost)});
+    return `<article class="moment-option${first?' first':''}" data-moment-option="${o.key}"><h5>${T('moment.opt.'+o.key)}${first?` <span class="moment-first">${T('moment.first')}</span>`:''}</h5>`
+      +`${o.status==='age'?'':`<p class="moment-action">${action}</p>`}<p class="moment-condition">${condition}</p>`
+      +`<details data-moment-details="${o.key}"><summary>${T('moment.details')}</summary><dl>${lines.map(([k,v])=>`<dt>${T('moment.line.'+k)}</dt><dd>${v}</dd>`).join('')}</dl></details></article>`;
   }
   function afterRow(r,name){
     const text=r.kind==='group'?T('moment.afterGroup',{n:num(r.count)})
@@ -241,15 +246,30 @@
       :T(r.side==='mine'?'moment.afterAgeMine':'moment.afterAgeTheirs',{age:esc(TERM(r.age))});
     return `<li>${seek(r.seconds)} ${text}</li>`;
   }
+  function afterSummary(rows,name){
+    if(!rows.length)return `<p class="section-why">${T('moment.afterNone')}</p>`;
+    const highlights=new Map();
+    for(const r of rows){
+      const kind=r.kind==='tradeSiege'?'siege':r.kind;
+      if(kind!=='group'&&!highlights.has(kind))highlights.set(kind,r);
+    }
+    const key=[...highlights.values()].slice(0,3);
+    if(!key.length)key.push(rows[0]);
+    const rest=rows.filter(r=>!key.includes(r));
+    const more=rest.length?T('moment.afterMore',{n:num(rest.length)}):T('moment.details');
+    const list=items=>`<ul>${items.map(r=>afterRow(r,name)).join('')}</ul>`;
+    return list(key)+`<details data-moment-details="after"><summary>${more}</summary>${rest.length?list(rest):''}<p class="moment-basis">${T('moment.afterBasis')}</p></details>`;
+  }
   // the part that changes with the chosen time
   function body(state,name=x=>x){
     if(!state)return `<p class="section-why">${T('moment.none')}</p>`;
     const s=state,p=s.priority;
-    const head=p?T('moment.priority.'+p.why,{a:esc(TERM(s.ages[0].age)),b:esc(TERM(s.ages[1].age))}):T('moment.noPriority');
-    return `<div class="moment-state" data-moment-seconds="${Math.round(s.seconds)}"><h4>${T('moment.stateTitle',{t:clock(s.seconds)})}</h4><div class="moment-sides">${sideCell(s,0,name)}${sideCell(s,1,name)}</div>`
-      +`<p class="moment-basis">${T('moment.basis')}</p></div>`
+    const head=T(p?'moment.priority.'+p.why:'moment.noPriority');
+    const ages=T('moment.stateAges',{a:esc(TERM(s.ages[0].age)),b:esc(TERM(s.ages[1].age))});
+    return `<div class="moment-state" data-moment-seconds="${Math.round(s.seconds)}"><details data-moment-details="state"><summary><strong>${T('moment.stateTitle',{t:clock(s.seconds)})}</strong> <span>${ages}</span></summary><div class="moment-sides">${sideCell(s,0,name)}${sideCell(s,1,name)}</div>`
+      +`<p class="moment-basis">${T('moment.basis')}</p></details></div>`
       +`<div class="moment-options"><h4>${T('moment.optionsTitle')}</h4><p class="moment-priority${p?'':' none'}">${head}</p><div class="moment-option-list">${s.options.map(o=>optionCard(s,o,name)).join('')}</div></div>`
-      +`<div class="moment-after"><h4>${T('moment.afterTitle')} <span class="moment-tag">${T('moment.afterTag')}</span></h4>${s.after.length?`<ul>${s.after.map(r=>afterRow(r,name)).join('')}</ul>`:`<p class="section-why">${T('moment.afterNone')}</p>`}<p class="moment-basis">${T('moment.afterBasis')}</p></div>`;
+      +`<div class="moment-after"><h4>${T('moment.afterTitle')} <span class="moment-tag">${T('moment.afterTag')}</span></h4>${afterSummary(s.after,name)}</div>`;
   }
   // a sensible first time: my last age arrival, else the middle of the match
   function initial(analysis){
