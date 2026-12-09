@@ -1,6 +1,9 @@
 /* Initial replay map + building request targets. No game-state simulation. */
 (function(global){
   'use strict';
+  const i18n=global.SSAPOI18n||(typeof module==='object'?require('./i18n.js'):null);
+  const english=()=>i18n?.lang()==='en';
+  const L=(ko,en)=>english()?en:ko;
   const project=(x,y,size)=>({x:360+(y+x-size)*3,y:30+(y+size-x)*1.5});
   function visibleBuildings(data,events,time){
     const sites=new Map();
@@ -30,11 +33,11 @@
   function unitsShort(e,label=x=>x){
     const parts=unitParts(e);if(!parts.length)return '';
     const more=parts.length>1||(Number.isInteger(e.units_unknown)&&e.units_unknown>0);
-    return `${label(parts[0][0])} ${parts[0][1]}${more?' 외':''}`;
+    return `${label(parts[0][0])} ${parts[0][1]}${more?L(' 외',' + more'):''}`;
   }
   function unitsLong(e,label=x=>x){
     const parts=unitParts(e).map(([k,n])=>`${label(k)} ${n}`);
-    if(Number.isInteger(e?.units_unknown)&&e.units_unknown>0)parts.push(`확인 못 함 ${e.units_unknown}`);
+    if(Number.isInteger(e?.units_unknown)&&e.units_unknown>0)parts.push(`${L('확인 못 함','Unknown')} ${e.units_unknown}`);
     return parts.join(', ');
   }
   // Wall and gate pieces come in long runs, so they get a small mark and no text.
@@ -95,10 +98,10 @@
   }
   // What the map key has to explain for this match, in display order.
   function legendItems(data,events=[]){
-    const items=[{key:'build',text:'건설 요청'}];
-    if([...(data.initial_buildings||[]),...events.filter(e=>e.kind==='BUILD')].some(e=>isWallPiece(e.label)))items.push({key:'wall',text:'성벽·성문'});
+    const items=[{key:'build',text:L('건설 요청','Building orders')}];
+    if([...(data.initial_buildings||[]),...events.filter(e=>e.kind==='BUILD')].some(e=>isWallPiece(e.label)))items.push({key:'wall',text:L('성벽·성문','Walls and gates')});
     const kinds=['gold','stone','berries'].filter(kind=>(data.resources||[]).some(r=>r.kind===kind));
-    if(kinds.length)items.push({key:'resources',kinds,text:'시작 위치'});
+    if(kinds.length)items.push({key:'resources',kinds,text:L('시작 위치','Starting resources')});
     return items;
   }
   // Click reach in canvas px for a canvas shown at `cssScale` (CSS px per canvas px):
@@ -106,12 +109,13 @@
   const hitRadius=cssScale=>Math.max(18,22/(cssScale>0?cssScale:1));
   const stackRadius=cssScale=>Math.max(8,5/(cssScale>0?cssScale:1));
   const SIDE={mine:'#d2aaff',theirs:'#ff6f70'},RESOURCE={gold:'#f1cb3e',stone:'#c1c7ce',berries:'#b34dc8'};
+  const resourceName=kind=>i18n?.term(RESOURCE_NAME[kind])||RESOURCE_NAME[kind];
   const RESOURCE_NAME={gold:'금',stone:'돌',berries:'열매'};
   function legendHtml(items){
     const swatch=(shape,color)=>`<i class="key-${shape}" style="background:${color}"></i>`;
-    return `<ul class="map-key" aria-label="지도 표식 설명">${items.map(item=>item.key==='build'?`<li>${swatch('build',SIDE.mine)}${swatch('build',SIDE.theirs)}${item.text}</li>`:
+    return `<ul class="map-key" aria-label="${L('지도 표식 설명','Map legend')}">${items.map(item=>item.key==='build'?`<li>${swatch('build',SIDE.mine)}${swatch('build',SIDE.theirs)}${item.text}</li>`:
       item.key==='wall'?`<li>${swatch('wall',SIDE.mine)}${swatch('wall',SIDE.theirs)}${item.text}</li>`:
-      `<li>${item.kinds.map(kind=>`${swatch('resource',RESOURCE[kind])}${RESOURCE_NAME[kind]}`).join(' ')}<small>${item.text}</small></li>`).join('')}</ul>`;
+      `<li>${item.kinds.map(kind=>`${swatch('resource',RESOURCE[kind])}${resourceName(kind)}`).join(' ')}<small>${item.text}</small></li>`).join('')}</ul>`;
   }
   function mount(canvas,info,data,events,label,format){
     if(!data||!Array.isArray(data.terrain_runs))return {draw(){}};
@@ -132,6 +136,9 @@
     if(typeof canvas.insertAdjacentHTML==='function')canvas.insertAdjacentHTML('afterend',legendHtml(legendItems(data,events)));
     const ctx=canvas.getContext('2d');let hits=[],lastTime=0,focus=null,zoom=1,showActivity=true,selectedKey=null;
     const activityNames={MOVE:'이동 지시',ORDER:'대상 지시',PATROL:'순찰 지시',DE_ATTACK_MOVE:'공격 이동 지시',ATTACK_GROUND:'지면 공격 지시',AI_ORDER:'자동 이동 지시'};
+    const activityEnglish={MOVE:'Move order',ORDER:'Target order',PATROL:'Patrol order',DE_ATTACK_MOVE:'Attack move',
+      ATTACK_GROUND:'Attack ground',AI_ORDER:'Automatic move order'};
+    const shortEn={'Town Center':'TC','Lumber Camp':'LC','Mining Camp':'MC','Archery Range':'AR'};
     const short={'Town Center':'TC',House:'집',Farm:'농',Mill:'제',Barracks:'병',Stable:'기', 'Archery Range':'궁',Castle:'성',Market:'시',Monastery:'수','Lumber Camp':'목','Mining Camp':'광',Blacksmith:'대'};
     const sideColor=e=>SIDE[e.side==='mine'?'mine':'theirs'];
     const screen=p=>focus?{x:(p.x-focus.x)*zoom+360,y:(p.y-focus.y)*zoom+210}:p;
@@ -182,7 +189,7 @@
         const s=hit(p,e,hw+2),id=markers.length,solid=shape.diamond?.6:1,bw=hw*zoom*solid,bh=hh*zoom*solid;
         markers.push({id,box:{x:s.x-bw,y:s.y-bh,w:bw*2,h:bh*2}});
         if(zoom>1||e.initial){
-          const text=short[e.label]||label(e.label).slice(0,2),measured=ctx.measureText(text)?.width*zoom;
+          const text=(english()?shortEn:short)[e.label]||label(e.label).slice(0,2),measured=ctx.measureText(text)?.width*zoom;
           const w=measured>0?measured:labelWidth(text,font);
           // Inside the marker only when its colour stays visible around the text, otherwise just above it.
           const inside=shape.diamond?font<=hh*zoom*1.2&&w<=hw*zoom*1.2:font<=hw*zoom*1.25,cy=inside?s.y:s.y-hh*zoom-2-font/2;
@@ -237,18 +244,21 @@
     const unitsUntil=Number.isFinite(data.command_units_until)?data.command_units_until:null;
     const activityUnits=e=>{
       const long=unitsLong(e,label);
-      if(long)return ` · 움직인 유닛 ${long}(재시뮬레이션, 확인 구간 안)`;
-      return unitsUntil!==null&&e.seconds>unitsUntil?` · 유닛 종류는 확인 구간(${format(unitsUntil)})까지만`:'';
+      if(long)return ` · ${L('움직인 유닛','Units moved')} ${long} ${L('(재시뮬레이션, 확인 구간 안)','(verified re-simulation)')}`;
+      return unitsUntil!==null&&e.seconds>unitsUntil?` · ${L('유닛 종류는 확인 구간까지만','Unit types verified through')} ${format(unitsUntil)}`:'';
     };
     canvas.addEventListener('click',e=>{
       const r=canvas.getBoundingClientRect(),x=(e.clientX-r.left)*720/r.width,y=(e.clientY-r.top)*420/r.height;
       const k=r.width/720,pick=pickHit(hits,x,y,selectedKey,hitRadius(k),stackRadius(k)),selected=pick?pick.hit.event:null;
       selectedKey=pick?pick.hit.key:null;
-      const more=pick&&pick.count>1?` · 겹친 표시 ${pick.index+1}/${pick.count}, 다시 누르면 다음`:'';
+      const more=pick&&pick.count>1?` · ${L('겹친 표시','Overlapping markers')} ${pick.index+1}/${pick.count} · ${L('다시 누르면 다음','select again for the next one')}`:'';
+      const who=selected?.side==='mine'?L('나','Me'):L('상대','Opponent');
+      const coords=selected?`${L('좌표','Coordinates')} ${selected.x}, ${selected.y}`:'';
+      const order=(english()?activityEnglish:activityNames)[selected?.kind]||L('유닛 지시','Unit order');
       info.textContent=selected?(selected.marker==='resource'?
-        `${RESOURCE_NAME[selected.kind]} ${selected.count}칸 · 경기 시작 때 위치 · 좌표 ${selected.x}, ${selected.y}`:selected.marker==='activity'?
-        `${selected.side==='mine'?'나':'상대'} · ${activityNames[selected.kind]||'유닛 지시'} · ${format(selected.seconds)}${Number.isInteger(selected.selected_count)?' · 선택 '+selected.selected_count+'대상':''}${activityUnits(selected)} · 명령 지점 ${selected.x}, ${selected.y}`:
-        `${selected.side==='mine'?'나':'상대'} · ${label(selected.label)} · ${selected.initial?'시작 배치':format(selected.seconds)+' 건설 요청'} · 좌표 ${selected.x}, ${selected.y}`)+more:'표식을 누르면 요청 시각·좌표가 나와요.';
+        `${resourceName(selected.kind)} ${selected.count}${L('칸 · 경기 시작 때 위치',' tiles · starting position')} · ${coords}`:selected.marker==='activity'?
+        `${who} · ${order} · ${format(selected.seconds)}${Number.isInteger(selected.selected_count)?` · ${L('선택','Selected')} ${selected.selected_count}${L('대상','')}`:''}${activityUnits(selected)} · ${coords}`:
+        `${who} · ${label(selected.label)} · ${selected.initial?L('시작 배치','Initial placement'):`${format(selected.seconds)} ${L('건설 요청','building order')}`} · ${coords}`)+more:L('표식을 누르면 요청 시각·좌표가 나와요.','Select a marker for order time and coordinates.');
       draw(lastTime);
     });
     // Label size follows the displayed width, so redraw when the canvas is shown or resized.

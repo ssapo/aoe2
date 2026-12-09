@@ -12,6 +12,7 @@ const GROUND = '#5d6644';     // land under everything
 const STILL_COLORS = { 15: '#1f3f24', 32: '#d4b13a', 8: '#9a9a9a', 34: '#a17a4f', 5: '#6aa84f', 7: '#c0508a' };
 const UNIT_LABEL_ZOOM = 14;     // px per tile from which unit names show
 const $ = id => document.getElementById(id);
+document.querySelector('[data-i18n="engine.history"]').href=`../?lang=${replayI18n.lang()}`;
 const canvas = $('map'), ctx = canvas.getContext('2d');
 
 let st = null;                  // the loaded match's state
@@ -36,7 +37,7 @@ async function envVars() {
 // that is not there)
 async function start(pieces, rec, name) {
   if (st && st.worker) st.worker.terminate();
-  $('status').textContent = name + ' 불러오는 중…';
+  $('status').textContent = name + replayText(' 불러오는 중…'," Loading…");
   $('stage').hidden = false; $('side').hidden = false;
   const [wasm, env] = await Promise.all([fetch('genie-web.wasm?v=20261126f').then(r => r.arrayBuffer()), envVars()]);
   st = { name, frames: [], stills: [], info: null, labels: null, words: 10, playMs: 0, playing: false, done: false, wall: 0, wasmBytes: wasm.byteLength };
@@ -54,20 +55,20 @@ async function start(pieces, rec, name) {
 // served as demo-<id>.bin (raw deflate of genie-web's stdout), played without the engine or any
 // game file
 const DEMOS = {
-  521084500: { label: '프로 경기 · 13분 37초', check: '<strong>13:28까지 125개 중 124개 체크포인트가 완전히 일치</strong>하고, 마지막 13:34에는 양쪽 위치 합계가 조금 달라요' },
-  518363684: { label: '프로 경기 · 10분 32초', check: '<strong>10:19까지 96개 중 95개 체크포인트가 완전히 일치</strong>하고, 마지막 10:26에는 한쪽 위치 합계만 조금 달라요' },
+  521084500: { label: replayText('프로 경기 · 13분 37초',"Pro match · 13 min 37 sec"), check: replayText('<strong>13:28까지 125개 중 124개 체크포인트가 완전히 일치</strong>하고, 마지막 13:34에는 양쪽 위치 합계가 조금 달라요',"<strong>124 of 125 checkpoints match through 13:28.</strong> At 13:34 the position totals differ slightly for both players.") },
+  518363684: { label: replayText('프로 경기 · 10분 32초',"Pro match · 10 min 32 sec"), check: replayText('<strong>10:19까지 96개 중 95개 체크포인트가 완전히 일치</strong>하고, 마지막 10:26에는 한쪽 위치 합계만 조금 달라요',"<strong>95 of 96 checkpoints match through 10:19.</strong> At 10:26 one player’s position total differs slightly.") },
 };
 async function startDemo(id) {
   $('setup').hidden = true; $('demoNote').hidden = false;
   $('demoCheck').innerHTML = DEMOS[id].check;
   $('demoPick').replaceChildren(...Object.keys(DEMOS).sort((a, b) => b - a).map(k => {
     const a = document.createElement(k === id ? 'strong' : 'a');
-    if (k !== id) a.href = '?demo=' + k;
+    if (k !== id) a.href = `?demo=${k}&lang=${replayI18n.lang()}`;
     a.textContent = '#' + k + ' (' + DEMOS[k].label + ')';
     return a;
   }));
-  document.querySelector('header h1 small').textContent = '(데모)';
-  $('status').textContent = '엔진 출력 불러오는 중…';
+  document.querySelector('header h1 small').textContent = replayText('(데모)',"(Demo)");
+  $('status').textContent = replayText('엔진 출력 불러오는 중…',"Loading engine output…");
   $('stage').hidden = false; $('side').hidden = false;
   const packed = await fetch('demo-' + id + '.bin?v=20261126f').then(r => { if (!r.ok) throw Error('HTTP ' + r.status); return r.arrayBuffer(); });
   const bytes = await new Response(new Blob([packed]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer();
@@ -80,25 +81,25 @@ async function startDemo(id) {
     o += 8 + len;
   }
   st.done = true;
-  $('status').textContent = '#' + id + ' (' + DEMOS[id].label + '): 미리 계산한 엔진 출력이에요';
+  $('status').textContent = '#' + id + ' (' + DEMOS[id].label + replayText('): 미리 계산한 엔진 출력이에요',"): precomputed engine output");
   $('bPlay').disabled = false; $('seek').disabled = false;
   if (!looping) { looping = true; loop(); }
 }
 
 function onMessage(m) {
-  if (m.crash) { $('status').textContent = '엔진이 멈췄어요: ' + m.crash; console.error(m); return; }
+  if (m.crash) { $('status').textContent = replayText('엔진이 멈췄어요: ',"Engine stopped: ") + m.crash; console.error(m); return; }
   if (m.done) {
     st.done = true; st.wall = m.wall;
     const last = st.frames[st.frames.length - 1];
     st.memory = m.memory;
-    $('status').textContent = st.name + ': 끝까지 계산했어요 (' + (m.wall / 1000).toFixed(1) + '초, 실제 1초에 게임 ' + ((last ? last.ms : 0) / m.wall).toFixed(1) + '초)';
+    $('status').textContent = st.name + replayText(': 끝까지 계산했어요 (',": computation finished (") + (m.wall / 1000).toFixed(1) + replayText('초, 실제 1초에 게임 '," sec, game seconds per real second: ") + ((last ? last.ms : 0) / m.wall).toFixed(1) + replayText('초)',")");
     return;
   }
   st.wall = m.wall;
   if (m.tag === 1 && st.loadWall == null) st.loadWall = m.wall;
   if (m.tag === 1) {
     st.info = JSON.parse(new TextDecoder().decode(m.bytes));
-    if (st.info.error) $('status').textContent = '불러오지 못했어요: ' + st.info.error;
+    if (st.info.error) $('status').textContent = replayText('불러오지 못했어요: ',"Could not load: ") + st.info.error;
     if (st.info.view_words) st.words = st.info.view_words;
     if (!st.seen && st.info.map && st.info.players) st.seen = st.info.players.map(() => new Float32Array(st.info.map[0] * st.info.map[1]).fill(Infinity));
     return;
@@ -109,7 +110,7 @@ function onMessage(m) {
   if (m.tag === 2) {
     st.frames.push(f);
     if (st.frames.length % 4 === 1) explore(f);
-    if (!st.done && !st.demo) $('status').textContent = st.name + ': ' + fmt(f.ms) + '까지 계산 (실제 1초에 게임 ' + (f.ms / m.wall).toFixed(1) + '초)';
+    if (!st.done && !st.demo) $('status').textContent = st.name + ': ' + fmt(f.ms) + replayText('까지 계산 (실제 1초에 게임 '," computed (game seconds per real second: ") + (f.ms / m.wall).toFixed(1) + replayText('초)',")");
   } else if (m.tag === 3) st.stills.push(f);
 }
 
@@ -121,15 +122,15 @@ function masterName(id) {
 }
 function playerName(p) {
   const l = st && st.labels && st.labels.players[p];
-  if (p === 0) return '가이아';
+  if (p === 0) return replayText('가이아',"Gaia");
   return 'P' + p + (l && l.name ? ' ' + l.name : '');
 }
 function actionText(o) {
   const kind = o.action & 0xffff, state = o.action >>> 16;
-  if (kind === 0xffff) return '대기';
-  let t = ACTION_NAMES[kind] || ('행동 ' + kind + ' (상태 ' + state + ')');
+  if (kind === 0xffff) return replayText('대기',"Idle");
+  let t = ACTION_NAMES[kind] || (replayText('행동 ',"Action ") + kind + replayText(' (상태 '," (state ") + state + ')');
   if (kind === 110 && HELD_NAMES[o.heldKind] && o.heldAmount > 0) t = HELD_NAMES[o.heldKind] + ' ' + t;
-  if (o.target >= 0 && [3, 6, 7, 9, 101, 104, 105, 106, 110].includes(kind)) t += ' (대상 ' + o.target + ')';
+  if (o.target >= 0 && [3, 6, 7, 9, 101, 104, 105, 106, 110].includes(kind)) t += replayText(' (대상 '," (target ") + o.target + ')';
   return t;
 }
 // a civilization's data name ("MALAY-CIV") as a word ("Malay")
@@ -228,12 +229,12 @@ function viewers() {
 }
 function fogOptions() {
   const sel = $('fog'), keep = sel.value;
-  sel.replaceChildren(new Option('끔', '0'));
+  sel.replaceChildren(new Option(replayText('끔',"Off"), '0'));
   ((st.labels && st.labels.players) || []).forEach((p, i) => { if (i) sel.append(new Option('P' + i + ' ' + (p.name || ''), String(i))); });
-  sel.append(new Option('양쪽 다', 'all'));
+  sel.append(new Option(replayText('양쪽 다',"Both players"), 'all'));
   sel.value = [...sel.options].some(o => o.value === keep) ? keep : '0';
   sel.disabled = $('fogMode').disabled = st.words < 11;
-  sel.title = st.words < 11 ? '이 엔진 출력에는 시야 값이 없어요' : '고른 선수가 보는 곳만 밝게, 본 적 있는 곳은 어둡게, 못 본 곳은 검게';
+  sel.title = st.words < 11 ? replayText('이 엔진 출력에는 시야 값이 없어요',"Line-of-sight data is unavailable for this output") : replayText('고른 선수가 보는 곳만 밝게, 본 적 있는 곳은 어둡게, 못 본 곳은 검게',"Bright: visible now; dim: explored; black: unexplored");
 }
 const fogCanvas = document.createElement('canvas');
 // the visible grid (1 visible) for the viewers from view a, and the fog drawn over the map
@@ -369,9 +370,9 @@ function tip() {
   const o = d.ob, internal = st.labels && st.labels.masters[o.master];
   $('tip').textContent = masterName(o.master) + '\n'
     + playerName(o.player) + '\n'
-    + '체력 ' + Math.round(Math.max(0, o.hp) * 100) + '%\n'
+    + replayText('체력 ',"HP ") + Math.round(Math.max(0, o.hp) * 100) + '%\n'
     + actionText(o) + '\n'
-    + 'id ' + o.id + ' · 마스터 ' + o.master + (internal ? ' (' + internal + ')' : '');
+    + 'id ' + o.id + replayText(' · 마스터 '," · Master ") + o.master + (internal ? ' (' + internal + ')' : '');
   $('tip').style.display = 'block';
 }
 
@@ -386,21 +387,21 @@ function panel() {
   const checked = players.some(p => p.site_checkpoints > 0), broke = players.some(p => p.site_bad_ms != null);
   const past = checked && st.playMs > span, unverified = past && broke;
   $('unverified').style.display = unverified ? 'block' : 'none';
-  $('clockMark').textContent = !checked ? '확인 전' : unverified ? '확인 안 됨' : past ? '확인 값 없음 (마지막 체크포인트 뒤)' : '확인됨';
+  $('clockMark').textContent = !checked ? replayText('확인 전',"Not checked") : unverified ? replayText('확인 안 됨',"Unverified") : past ? replayText('확인 값 없음 (마지막 체크포인트 뒤)',"No checkpoint after this point") : replayText('확인됨',"Verified");
   $('clockMark').className = !checked ? '' : unverified ? 'bad' : past ? '' : 'ok';
   $('spanDone').style.background = broke ? '' : '#555';
   if (!$('seek').matches(':active')) $('seek').value = Math.round(st.playMs / end * 1000);
   $('spanOk').style.width = (spanMs() / end * 100) + '%';
   $('spanDone').style.width = ((last ? last.ms : 0) / end * 100) + '%';
-  $('zoomInfo').textContent = cam.scale.toFixed(1) + ' px/타일';
+  $('zoomInfo').textContent = cam.scale.toFixed(1) + replayText(' px/타일'," px/tile");
   const info = st.info || {};
   const lines = [
-    '경기 ' + st.name + (info.map ? ' · 지도 ' + info.map.join('×') : ''),
-    '업데이트 ' + (info.updates ?? '-') + ' / ' + (info.total ?? '-'),
-    st.demo ? '엔진: 미리 계산한 출력 (게임 파일 없이 재생)' : '엔진: 실제 1초에 게임 ' + (last ? (last.ms / st.wall).toFixed(1) : '-') + '초' + (st.done ? ', 끝까지 ' + (st.wall / 1000).toFixed(1) + '초' : ''),
-    '확인된 구간 ' + fmt(spanMs()) + (st.done ? ' / ' + fmt(end) : '') + (st.done && !broke && checked ? ' (리플의 마지막 체크포인트까지 전부, 그 뒤는 비교할 값이 없음)' : ''),
+    replayText('경기 ',"Match ") + st.name + (info.map ? replayText(' · 지도 '," · Map ") + info.map.join('×') : ''),
+    replayText('업데이트 ',"Update ") + (info.updates ?? '-') + ' / ' + (info.total ?? '-'),
+    st.demo ? replayText('엔진: 미리 계산한 출력 (게임 파일 없이 재생)',"Engine: precomputed playback (no game files required)") : replayText('엔진: 실제 1초에 게임 ',"Engine: game seconds per real second: ") + (last ? (last.ms / st.wall).toFixed(1) : '-') + replayText('초'," sec") + (st.done ? replayText(', 끝까지 ',", completed in ") + (st.wall / 1000).toFixed(1) + replayText('초'," sec") : ''),
+    replayText('확인된 구간 ',"Verified span ") + fmt(spanMs()) + (st.done ? ' / ' + fmt(end) : '') + (st.done && !broke && checked ? replayText(' (리플의 마지막 체크포인트까지 전부, 그 뒤는 비교할 값이 없음)'," (through the final recorded checkpoint)") : ''),
   ];
-  (info.players || []).forEach((p, i) => { if (i) lines.push('P' + i + ': 체크포인트 ' + p.held + '개 일치' + (p.mismatch != null ? ', ' + p.mismatch + '동기화 뒤 첫 어긋남' : '') + (p.stop ? ', 엔진이 지원하지 않는 동작에서 멈춤(업데이트 ' + p.stop.update + ')' : '') + (p.site_bad_ms != null ? ', 사이트 수치가 ' + fmt(p.site_bad_ms) + '부터 다름' : '')); });
+  (info.players || []).forEach((p, i) => { if (i) lines.push('P' + i + replayText(': 체크포인트 ',": matching checkpoints: ") + p.held + replayText('개 일치',"") + (p.mismatch != null ? ', ' + p.mismatch + replayText('동기화 뒤 첫 어긋남'," sync checks before the first mismatch") : '') + (p.stop ? replayText(', 엔진이 지원하지 않는 동작에서 멈춤(업데이트 ',", engine stopped at an unsupported action (update ") + p.stop.update + ')' : '') + (p.site_bad_ms != null ? replayText(', 사이트 수치가 ',", site values differ from update ") + fmt(p.site_bad_ms) + replayText('부터 다름',"") : '')); });
   $('info').textContent = lines.join('\n');
 }
 
@@ -414,7 +415,7 @@ function loop() {
       if (st.playing) {
         const last = st.frames[st.frames.length - 1];
         st.playMs = Math.min(st.playMs + dt * +$('speed').value, last ? last.ms : 0);
-        if (st.done && last && st.playMs >= last.ms) { st.playing = false; $('bPlay').textContent = '재생'; }
+        if (st.done && last && st.playMs >= last.ms) { st.playing = false; $('bPlay').textContent = replayText('재생',"Play"); }
       }
       frameOnce();
     }
@@ -492,10 +493,10 @@ $('reset').onclick = () => { fit(); if (st) frameOnce(); };
 $('full').onclick = () => {
   if (document.fullscreenElement) document.exitFullscreen(); else $('stage').requestFullscreen?.();
 };
-document.addEventListener('fullscreenchange', () => { $('full').textContent = document.fullscreenElement ? '작게' : '크게'; setTimeout(() => { fit(); if (st) frameOnce(); }, 50); });
+document.addEventListener('fullscreenchange', () => { $('full').textContent = document.fullscreenElement ? replayText('작게',"Exit fullscreen") : replayText('크게',"Fullscreen"); setTimeout(() => { fit(); if (st) frameOnce(); }, 50); });
 window.addEventListener('resize', () => { if (st) frameOnce(); });
 
-$('bPlay').onclick = () => { st.playing = !st.playing; $('bPlay').textContent = st.playing ? '멈춤' : '재생'; };
+$('bPlay').onclick = () => { st.playing = !st.playing; $('bPlay').textContent = st.playing ? replayText('멈춤',"Pause") : replayText('재생',"Play"); };
 $('seek').oninput = e => { const last = st.frames[st.frames.length - 1]; st.playMs = Math.min(e.target.value / 1000 * endMs(), last ? last.ms : 0); frameOnce(); };
 
 // ---- setup: the game's data folder and the replay ----
@@ -518,14 +519,14 @@ function note(el, cls, text) {
 $('fDat').onchange = async () => {
   const byName = new Map([...$('fDat').files].map(f => [f.name.toLowerCase(), f]));
   const out = $('datStatus'); out.textContent = '';
-  if (!byName.get(DAT_FILES[0].toLowerCase())) { datFiles = null; note(out, 'bad', '이 폴더에 empires2_x2_p1.dat이 없어요.'); ready(); return; }
+  if (!byName.get(DAT_FILES[0].toLowerCase())) { datFiles = null; note(out, 'bad', replayText('이 폴더에 empires2_x2_p1.dat이 없어요.',"This folder does not contain empires2_x2_p1.dat.")); ready(); return; }
   const bufs = await Promise.all(DAT_FILES.map(n => byName.get(n.toLowerCase())).map(f => f ? f.arrayBuffer() : new ArrayBuffer(0)));
   const missing = DAT_FILES.slice(1).filter((n, i) => !bufs[i + 1].byteLength);
   const hash = await sha256(bufs[0]);
   datFiles = bufs;
   note(out, 'ok', '✓ ' + DAT_FILES[0] + ' (' + (bufs[0].byteLength / 1e6).toFixed(1) + ' MB)');
-  if (missing.length) note(out, 'warn', '없음: ' + missing.join(', '));
-  if (hash !== KNOWN_DAT_SHA256) note(out, 'warn', '엔진을 확인한 게임 버전(188329)의 데이터와 달라요. 결과가 다를 수 있어요.');
+  if (missing.length) note(out, 'warn', replayText('없음: ',"Missing: ") + missing.join(', '));
+  if (hash !== KNOWN_DAT_SHA256) note(out, 'warn', replayText('엔진을 확인한 게임 버전(188329)의 데이터와 달라요. 결과가 다를 수 있어요.',"The game data differs from verified build 188329. Results may vary."));
   ready();
 };
 
@@ -534,14 +535,14 @@ async function unzip(buf) {
   const v = new DataView(buf);
   let e = buf.byteLength - 22;
   while (e >= 0 && v.getUint32(e, true) !== 0x06054b50) e--;
-  if (e < 0) throw Error('zip 끝 레코드가 없어요');
+  if (e < 0) throw Error(replayText('zip 끝 레코드가 없어요',"The ZIP end record is missing."));
   const cd = v.getUint32(e + 16, true);
-  if (v.getUint32(cd, true) !== 0x02014b50) throw Error('zip 목록이 이상해요');
+  if (v.getUint32(cd, true) !== 0x02014b50) throw Error(replayText('zip 목록이 이상해요',"The ZIP index is invalid."));
   const method = v.getUint16(cd + 10, true), size = v.getUint32(cd + 20, true), local = v.getUint32(cd + 42, true);
   const data = local + 30 + v.getUint16(local + 26, true) + v.getUint16(local + 28, true);
   const raw = buf.slice(data, data + size);
   if (method === 0) return raw;
-  if (method !== 8) throw Error('zip 압축 방식 ' + method + '은 못 읽어요');
+  if (method !== 8) throw Error(replayText('zip 압축 방식 ',"Unsupported ZIP compression method ") + method + replayText('은 못 읽어요',""));
   return await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer();
 }
 
@@ -549,31 +550,31 @@ async function takeReplay(buf, how) {
   const head = new Uint8Array(buf, 0, 2);
   recBytes = head[0] === 0x50 && head[1] === 0x4b ? await unzip(buf) : buf;
   $('recStatus').textContent = '';
-  note($('recStatus'), 'ok', '✓ 리플 ' + (recBytes.byteLength / 1e6).toFixed(1) + ' MB (' + how + ')');
+  note($('recStatus'), 'ok', replayText('✓ 리플 ',"✓ Replay ") + (recBytes.byteLength / 1e6).toFixed(1) + ' MB (' + how + ')');
   ready();
 }
 
 $('fRec').onchange = async () => {
   const f = $('fRec').files[0];
-  if (f) await takeReplay(await f.arrayBuffer(), '파일').catch(e => { $('recStatus').textContent = ''; note($('recStatus'), 'bad', e.message); });
+  if (f) await takeReplay(await f.arrayBuffer(), replayText('파일',"file")).catch(e => { $('recStatus').textContent = ''; note($('recStatus'), 'bad', e.message); });
 };
 
 const demoId = params.get('demo');
 if (demoId && DEMOS[demoId]) {
-  startDemo(demoId).catch(e => { $('status').textContent = '데모를 불러오지 못했어요: ' + e.message; });
+  startDemo(demoId).catch(e => { $('status').textContent = replayText('데모를 불러오지 못했어요: ',"Could not load demo: ") + e.message; });
 } else if (gameId && profileId) {
-  $('recAuto').textContent = '경기 #' + gameId + ' 리플을 공식 서버에서 받는 중…';
+  $('recAuto').textContent = replayText('경기 #',"Match #") + gameId + replayText(' 리플을 공식 서버에서 받는 중…',": fetching the replay from the official server…");
   fetch('https://api.ageofempires.com/api/GameStats/AgeII/GetMatchReplay/?gameId=' + gameId + '&profileId=' + profileId + '&matchId=' + gameId)
     .then(r => { if (!r.ok) throw Error('HTTP ' + r.status); return r.arrayBuffer(); })
-    .then(buf => takeReplay(buf, '공식 서버'))
-    .then(() => { $('recAuto').textContent = '경기 #' + gameId + ' 리플을 받았어요.'; })
-    .catch(e => { $('recAuto').textContent = ''; note($('recAuto'), 'warn', '공식 서버에서 리플을 받지 못했어요(' + e.message + '). 리플 파일을 직접 골라 주세요.'); });
+    .then(buf => takeReplay(buf, replayText('공식 서버',"official server")))
+    .then(() => { $('recAuto').textContent = replayText('경기 #',"Match #") + gameId + replayText(' 리플을 받았어요.',": replay downloaded."); })
+    .catch(e => { $('recAuto').textContent = ''; note($('recAuto'), 'warn', replayText('공식 서버에서 리플을 받지 못했어요(',"Could not download the replay from the official server (") + e.message + replayText('). 리플 파일을 직접 골라 주세요.',"). Choose a replay file manually.")); });
 } else {
-  $('recAuto').textContent = '경기 기록에서 "엔진 재생"으로 들어오면 리플을 자동으로 받아요. 아니면 파일을 골라 주세요.';
+  $('recAuto').textContent = replayText('경기 기록에서 "엔진 재생"으로 들어오면 리플을 자동으로 받아요. 아니면 파일을 골라 주세요.',"The Engine Playback link in match history fetches the replay automatically. You can also choose a file.");
 }
 
 $('bStart').onclick = () => {
   if (!datFiles || !recBytes) return;
   // the worker takes the buffers: hand it copies, so that the button can start again
-  start(datFiles.map(b => b.slice(0)), recBytes.slice(0), gameId ? '#' + gameId : '리플');
+  start(datFiles.map(b => b.slice(0)), recBytes.slice(0), gameId ? '#' + gameId : replayText('리플',"Replay"));
 };

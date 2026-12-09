@@ -75,7 +75,7 @@
       return {matches,players:byPlayer.size,reference:{median:Math.round(quantile(centers,.5)),q1:Math.round(quantile(centers,.25)),q3:Math.round(quantile(centers,.75)),
         n:kept.length,matches,players:byPlayer.size,sameCiv:filters.includes('civ'),filters,tier,group:tier==='group'?group.id:null,maps,
         civilization:filters.includes('civ')?context.civilization:null,
-        names:[...byPlayer.values()].map(r=>r[0].sample.name),openingLabel:kept[0].sample.opening_label}};
+        names:[...byPlayer.values()].map(r=>r[0].sample.name),openingLabel:kept[0].sample.opening_label,openingKey:kept[0].sample.opening}};
     }
     const sets=[['civ','opening'],['civ'],['opening'],[]].filter(f=>(!f.includes('civ')||context.civilization)&&(!f.includes('opening')||context.opening));
     const narrow=(rows,f)=>rows.filter(r=>(!f.includes('civ')||r.sample.civilization===context.civilization)&&(!f.includes('opening')||r.sample.opening===context.opening));
@@ -92,12 +92,18 @@
   const select=(source,context,pick)=>choose(source,context,pick).reference;
   const civName=civ=>I18N()?.lang()==='en'?civ:(global.SSAPOCivNames&&global.SSAPOCivNames[civ])||civ;
   /* Which games a reference used, in plain words without the count: "열린 맵 · 프랑크 · 스카웃". */
+  function openingName(reference){
+    if(I18N()?.lang()!=='en')return reference.openingLabel;
+    const parts=String(reference.openingKey||'').split(/\s*→\s*|\+/).filter(Boolean);
+    if(!parts.length)return '';
+    return parts.map(key=>I18N().dict['opening.'+key]?T('opening.'+key):key.replace(/_/g,' ')).join(' → ');
+  }
   function where(reference){
     if(!reference||!['map','group'].includes(reference.tier))return '';
     const filters=reference.filters||(reference.sameCiv?['civ']:[]);
     return [reference.tier==='map'?T('rb.sameMap'):kindLabel(reference.maps),
       ...(filters.includes('civ')&&reference.civilization?[civName(reference.civilization)]:[]),
-      ...(filters.includes('opening')&&reference.openingLabel?[reference.openingLabel]:[])].join(' · ');
+      ...(filters.includes('opening')&&openingName(reference)?[openingName(reference)]:[])].join(' · ');
   }
   /* Plain words for what a reference was built from; '' for a reference without that record. */
   function basis(reference){

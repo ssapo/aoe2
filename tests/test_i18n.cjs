@@ -1,11 +1,5 @@
-// APP-34: Korean / English screen. Every message id has both languages, the page's static text is wired to the
-// dictionary, and the list line and the analysis window rendered in English carry no Hangul in the parts this step
-// translated. Left Korean for later, and therefore cut out before the check:
-//  - strings the collector wrote into the data (insight cards, practice goals, notes, opening labels of the 2000+
-//    references, failure causes): step ④ stores keys + values instead of sentences;
-//  - the civ matchup card (civ-matchup.js) and civ descriptions (civ-info.js), and the map tooltips of
-//    building-map.js (drawn at runtime, not in this HTML): step ③;
-//  - data-* attribute values: ages are data keys ("봉건"), not shown.
+// Both languages keep the same review sections. English renders translated text even
+// for reports stored before the UI had a language setting.
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
@@ -34,7 +28,7 @@ test('every message id has Korean and English, and English uses no slot Korean l
 
 test('the page text is wired to the dictionary and the dropdown is in the settings dialog',()=>{
   const html=read('index.html');
-  for(const [,key] of html.matchAll(/data-i18n(?:-title|-placeholder|-aria)?="([^"]+)"/g))assert.ok(I18N.dict[key],key);
+  for(const [,key] of (html+read('replay/index.html')).matchAll(/data-i18n(?:-title|-placeholder|-aria)?="([^"]+)"/g))assert.ok(I18N.dict[key],key);
   const body=html.slice(html.indexOf('<body>'));
   // every Korean text node sits in an element that has data-i18n (the language names are written in their own language)
   for(const [,,attrs,text] of body.matchAll(/<([a-z0-9]+)([^>]*)>([^<]*[\uac00-\ud7a3][^<]*)</g))
@@ -52,7 +46,7 @@ test('the page text is wired to the dictionary and the dropdown is in the settin
 async function loadSite(){
   const ctx=vm.createContext({console,URL,Intl,Date,Math,JSON,Promise,setTimeout,clearTimeout});
   ctx.window=ctx;ctx.globalThis=ctx;
-  for(const file of ['i18n.js','civ-info.js','field-control.js','state-curve.js','housing.js','engine-income.js','opening.js','ranked-benchmarks.js','civ-matchup.js','verdict.js','moment.js'])
+  for(const file of ['i18n.js','civ-info.js','field-control.js','state-curve.js','housing.js','engine-income.js','opening.js','ranked-benchmarks.js','civ-matchup.js','verdict.js','moment.js','review-copy.js'])
     vm.runInContext(read(file),ctx,{filename:file});
   const ref=json('data/civ-reference.json');
   await ctx.SSAPOCivMatchup.load(()=>Promise.resolve({ok:true,json:()=>ref}));
@@ -66,43 +60,27 @@ async function loadSite(){
   `,ctx,{filename:'app.js'});
   return ctx;
 }
-const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-// Hangul strings found in the data (left for step ④)
-function dataStrings(value,out=new Set()){
-  if(typeof value==='string'){if(HANGUL.test(value))out.add(value);}
-  else if(Array.isArray(value))value.forEach(v=>dataStrings(v,out));
-  else if(value&&typeof value==='object')Object.values(value).forEach(v=>dataStrings(v,out));
-  return out;
-}
-function leftover(html,data){
-  let text=html;
-  const a=text.indexOf('data-section="matchup"'),b=text.indexOf('data-section="basics"');
-  if(a>=0&&b>a)text=text.slice(0,a)+text.slice(b);
-  text=text.replace(/ data-[\w-]+="[^"]*"/g,'');
-  // as the site shows them: old upgrade cards renamed (APP-29), opponent cards told from the opponent's side
-  const swap=s=>s.replace(/나 (?=\d)/g,'__P__ ').replace(/상대 (?=\d)/g,'나 ').replace(/__P__ /g,'상대 ');
-  const strings=[...data].flatMap(s=>[s,s.replace(/궁사 공격/g,'원거리 공격'),swap(s)]).sort((x,y)=>y.length-x.length);
-  for(const s of strings)text=text.split(esc(s)).join('').split(s).join('');
+// data-* values contain stable report keys (for example an age in Korean), not screen text.
+function leftover(html){
+  const text=html.replace(/ data-[\w-]+="[^"]*"/g,'');
   return [...new Set(text.match(/[^<>"]*[\uac00-\ud7a3][^<>"]*/g)||[])];
 }
 
-test('English: the list line and the analysis window have no Hangul outside the parts left for later',async()=>{
+test('English: the list line and the analysis window have no untranslated Hangul',async()=>{
   const ctx=await loadSite();
   const main=json('data/report.json'),old=json('data/profiles/199325/report.json'),ranked=json('data/ranked-benchmarks.json');
   const oldest=JSON.parse(fs.readFileSync(path.join(__dirname,'fixtures/old_revision_match.json'),'utf8'));
   ctx.__app.setRanked(ranked);
-  const rankedStrings=dataStrings(ranked);
-  const samples=[old.matches.find(m=>!m.analysis),oldest,...main.matches.slice(0,25),main.matches.find(m=>m.analysis?.engine_income)].filter(Boolean);
+  const samples=[old.matches.find(m=>!m.analysis),oldest,...main.matches].filter(Boolean);
   ctx.SSAPOI18n.setLang('en',false);
   try{
     for(const m of samples){
       ctx.__app.setReport({profile:{id:26260702,name:'ssapo'},matches:[m]});
-      const data=new Set([...dataStrings(m),...rankedStrings]);
       const html=ctx.__app.workspaceHtml(m);
       assert.doesNotMatch(html,/undefined|NaN|\[object Object\]/,String(m.id));
-      assert.deepEqual(leftover(html,data),[],`analysis window #${m.id}`);
+      assert.deepEqual(leftover(html),[],`analysis window #${m.id}`);
       const line=ctx.__app.verdictLine(m)+ctx.__app.matchCivs(m)+ctx.__app.kindBadge(m)+ctx.__app.rankedText(m)+ctx.__app.rankedText(m,true)+(ctx.SSAPOHousing.badge(m.analysis?.housing)||'');
-      assert.deepEqual(leftover(line,data),[],`list line #${m.id}`);
+      assert.deepEqual(leftover(line),[],`list line #${m.id}`);
     }
   }finally{ctx.SSAPOI18n.setLang('ko',false);}
 });

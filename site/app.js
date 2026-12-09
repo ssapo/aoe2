@@ -598,9 +598,10 @@
       t(u.gap>0?'sig.t1':'sig.t2'));
     return signals;
   }
+  const reviewCopy=(value,fallback)=>window.SSAPOReviewCopy?.display(value,fallback)??value;
   function findingCard(f,opponent=false) {
     const evidence=opponent?f.evidence.replace(/나 (?=\d)/g,'__PLAYER__ ').replace(/상대 (?=\d)/g,'나 ').replace(/__PLAYER__ /g,'상대 '):f.evidence;
-    return `<article class="signal-card ${f.kind==='review'?'negative':f.kind==='advantage'?'positive':'investment'}"><span class="finding-stage">${esc(ageName(f.stage))} · ${t(f.kind==='review'?'review.kindReview':f.kind==='advantage'?'review.kindAhead':'review.kindProduction')}</span><h4>${esc(f.title)}</h4><p>${esc(evidence)}</p><details><summary>${t(opponent?'review.oppTip':'review.tip')}</summary><p>${esc(f.action)}</p></details></article>`;
+    return `<article class="signal-card ${f.kind==='review'?'negative':f.kind==='advantage'?'positive':'investment'}"><span class="finding-stage">${esc(ageName(f.stage))} · ${t(f.kind==='review'?'review.kindReview':f.kind==='advantage'?'review.kindAhead':'review.kindProduction')}</span><h4>${esc(reviewCopy(f.title))}</h4><p>${esc(reviewCopy(evidence))}</p><details><summary>${t(opponent?'review.oppTip':'review.tip')}</summary><p>${esc(reviewCopy(f.action))}</p></details></article>`;
   }
   // One card per comparison, told once from my side (review revision 3): the same cards in the same order in every
   // match; a card with nothing to compare says why instead of disappearing.
@@ -609,12 +610,12 @@
     // One row per comparison: what it is, my number and theirs side by side, the verdict as a chip; under it one
     // sentence saying what the difference means. The numbers behind it and the tip are folded away.
     const lead=c.verdict==='ahead'?0:c.verdict==='behind'?1:-1;
-    const value=(text,who,i)=>`<span class="cmp-value${lead===i?' lead':''}"><small>${who}</small>${esc(text)}</span>`;
+    const value=(text,who,i)=>`<span class="cmp-value${lead===i?' lead':''}"><small>${who}</small>${esc(reviewCopy(text,"—"))}</span>`;
     const values=c.mine!=null&&c.theirs!=null?`<div class="cmp-values">${value(c.mine,t('common.me'),0)}${value(c.theirs,t('common.opp'),1)}</div>`:'<div class="cmp-values"></div>';
     const more=c.evidence||c.rows?.length||c.action;
     // APP-29: cards saved before 12-05 call the ranged attack line 궁사 공격; the line names are the same everywhere
     const rowText=r=>c.key==='upgrades'?String(r).replace(/궁사 공격/g,'원거리 공격'):r;
-    return `<article class="comparison-card cmp-row ${tone[0]}" data-comparison="${esc(c.key)}"><div class="cmp-head"><h4>${esc(c.title)}</h4>${values}<span class="cmp-chip" title="${tone[1]}">${esc(c.headline)}</span></div>${c.insight?`<p class="cmp-insight">${esc(c.insight)}</p>`:''}${more?`<details><summary>${t('review.evidenceTip')}</summary>${c.evidence?`<p>${esc(c.evidence)}</p>`:''}${c.rows?.length?`<ul class="comparison-rows">${c.rows.map(r=>`<li${c.key==='upgrades'&&(r==='전투'||r==='경제')?' class="cmp-subhead"':''}>${esc(rowText(r))}</li>`).join('')}</ul>`:''}${c.action?`<p class="cmp-tip">${esc(c.action)}</p>`:''}</details>`:''}</article>`;
+    return `<article class="comparison-card cmp-row ${tone[0]}" data-comparison="${esc(c.key)}"><div class="cmp-head"><h4>${esc(reviewCopy(c.title))}</h4>${values}<span class="cmp-chip" title="${tone[1]}">${esc(reviewCopy(c.headline))}</span></div>${c.insight?`<p class="cmp-insight">${esc(reviewCopy(c.insight))}</p>`:''}${more?`<details><summary>${t('review.evidenceTip')}</summary>${c.evidence?`<p>${esc(reviewCopy(c.evidence))}</p>`:''}${c.rows?.length?`<ul class="comparison-rows">${c.rows.map(r=>`<li${c.key==='upgrades'&&(r==='전투'||r==='경제')?' class="cmp-subhead"':''}>${esc(reviewCopy(rowText(r)))}</li>`).join('')}</ul>`:''}${c.action?`<p class="cmp-tip">${esc(reviewCopy(c.action))}</p>`:''}</details>`:''}</article>`;
   }
   // APP-35 (user 12-06): villager-production pauses decide little on their own (53–58% on 683 matches), and many
   // are on purpose (saving for an age-up, a rush). So the card no longer says who was ahead: it lists my pauses
@@ -674,7 +675,7 @@
     const stages=['전체','암흑','봉건','성주','왕정'];
     const feudal=['봉건'].every(age=>[a?.metrics,a?.opponents?.[0]?.metrics].every(p=>Number.isFinite(p?.age_checkpoints?.[age]?.reached_seconds)));
     const practiceWhy=none||(!a.review?t('review.practiceOld',{rev:revOf(a)||'?'}):t(feudal?'review.practiceNone':'review.practiceNeeds'));
-    const practice=review.practice?`<details class="practice-card" data-section="practice"><summary><strong>${esc(review.practice.title)}</strong><span>${t('review.practiceRange',{a:fmtTime(review.practice.current_seconds),b:fmtTime(review.practice.target_seconds)})}</span></summary><p>${esc(review.practice.evidence)}</p><p>${esc(review.practice.action)}</p></details>`
+    const practice=review.practice?`<details class="practice-card" data-section="practice"><summary><strong>${esc(reviewCopy(review.practice.title))}</strong><span>${t('review.practiceRange',{a:fmtTime(review.practice.current_seconds),b:fmtTime(review.practice.target_seconds)})}</span></summary><p>${esc(reviewCopy(review.practice.evidence))}</p><p>${esc(reviewCopy(review.practice.action))}</p></details>`
       :`<section class="practice-none" data-section="practice"><strong>${t('review.practice')}</strong><span>${esc(practiceWhy)}</span></section>`;
     const emptyOwn=none||t('review.notEnough'),emptyTheirs=none||t(review.legacy?'review.oldTheirs':'review.notEnough');
     return `${practice}${renderOpenings(match,none)}<div class="findings" data-section="findings"><div class="panel-toolbar"><div class="segments stage-segments" role="group" aria-label="${t('review.stageLabel')}">${stages.map((s,i)=>`<button data-review-stage="${s}" aria-pressed="${i===0}">${ageName(s)}</button>`).join('')}</div><button class="subtle" data-open-panel="numbers">${t('review.toNumbers')}</button></div>${review.comparisons?`<div id="comparison-findings" class="comparison-cards">${comparisonCards(review.comparisons)}</div>`:`<div class="signal-columns"><div id="own-findings">${findingSide('나',review.own_findings,emptyOwn)}</div><div id="opponent-findings">${findingSide('상대',review.opponent_findings,emptyTheirs)}</div></div>`}</div>`;
@@ -731,7 +732,7 @@
     }
     if(!review.personal_benchmarks.length)html+=`<section data-number-panel="benchmark" hidden>${why(t('num.noBenchmark'))}</section>`;
     else{
-      html+=`<section data-number-panel="benchmark" hidden><p class="compact-note">${t('num.benchmarkNote')}</p><table class="timeline comparison"><thead><tr><th>${t('common.item')}</th><th>${t('num.thisMatch')}</th><th>${t('num.pastMedian')}</th></tr></thead><tbody>${review.personal_benchmarks.map(p=>`<tr><th scope="row">${esc(p.label)}</th><td>${fmtTime(p.current_seconds)}<small class="cell-meta">${t(p.delta_seconds<0?'diff.secEarlier':p.delta_seconds>0?'diff.secLater':'diff.sec0b',{n:Math.round(Math.abs(p.delta_seconds))})}</small></td><td>${fmtTime(p.median_seconds)}<small class="cell-meta">${t('common.games',{n:p.samples})}</small></td></tr>`).join('')}</tbody></table></section>`;
+      html+=`<section data-number-panel="benchmark" hidden><p class="compact-note">${t('num.benchmarkNote')}</p><table class="timeline comparison"><thead><tr><th>${t('common.item')}</th><th>${t('num.thisMatch')}</th><th>${t('num.pastMedian')}</th></tr></thead><tbody>${review.personal_benchmarks.map(p=>`<tr><th scope="row">${esc(reviewCopy(p.label,t("common.item")))}</th><td>${fmtTime(p.current_seconds)}<small class="cell-meta">${t(p.delta_seconds<0?'diff.secEarlier':p.delta_seconds>0?'diff.secLater':'diff.sec0b',{n:Math.round(Math.abs(p.delta_seconds))})}</small></td><td>${fmtTime(p.median_seconds)}<small class="cell-meta">${t('common.games',{n:p.samples})}</small></td></tr>`).join('')}</tbody></table></section>`;
     }
     return html+'</div>';
   }
@@ -755,7 +756,7 @@
     const result=t(m.result==='win'?'result.win':m.result==='loss'?'result.loss':'result.unknown');
     const opponent=other?.name||(m.players||[]).filter(p=>!p.is_self).map(p=>p.name).join(', ')||t('list.noOpponent');
     const header=`<header class="review-header"><div class="review-heading-row"><span class="outcome ${m.result==='loss'?'loss':''}">${result}</span><h2 id="review-title">${esc(m.map)}</h2></div>${matchCivs(m)}<p class="review-opponent">vs ${esc(opponent)}${rankedText(m,true)?` <span class="ranked-elo">${rankedText(m,true)}</span>`:''}</p><div class="review-meta"><span>${esc(date(m.started_at))} · ${fmtTime(a?.duration_game_seconds)}</span><span class="review-rating">${number(m.rating_before)} → ${number(m.rating_after)}</span></div></header>`;
-    const links=`<footer class="review-footer"><a href="https://aoe.ms/replay/?gameId=${Number(m.id)}&amp;profileId=${Number(report.profile?.id||selectedProfile)}" target="_blank" rel="noopener noreferrer">${t('link.replay')}</a><a href="replay/?gameId=${Number(m.id)}&amp;profileId=${Number(report.profile?.id||selectedProfile)}" target="_blank" rel="noopener">${t('link.engine')}</a><a href="https://www.aoe2insights.com/match/${Number(m.id)}/" target="_blank" rel="noopener noreferrer">AoE2 Insights ↗</a><a href="https://aoe2.gg/matches/${Number(m.id)}?tab=insights" target="_blank" rel="noopener noreferrer">AoE2.GG ↗</a></footer>`;
+    const links=`<footer class="review-footer"><a href="https://aoe.ms/replay/?gameId=${Number(m.id)}&amp;profileId=${Number(report.profile?.id||selectedProfile)}&amp;lang=${I18N.lang()}" target="_blank" rel="noopener noreferrer">${t('link.replay')}</a><a href="replay/?gameId=${Number(m.id)}&amp;profileId=${Number(report.profile?.id||selectedProfile)}&amp;lang=${I18N.lang()}" target="_blank" rel="noopener">${t('link.engine')}</a><a href="https://www.aoe2insights.com/match/${Number(m.id)}/" target="_blank" rel="noopener noreferrer">AoE2 Insights ↗</a><a href="https://aoe2.gg/matches/${Number(m.id)}?tab=insights" target="_blank" rel="noopener noreferrer">AoE2.GG ↗</a></footer>`;
     const ranked=a?window.SSAPORankedBenchmarks?.compare(m,selectedProfile,rankedData,window.SSAPOStateCurve):null;
     const R=window.SSAPORankedBenchmarks,H=window.SSAPOHousing;
     const housingWhy=none||(revOf(a)<11?t('why.oldNoEstimate',{rev:revOf(a)||'?'}):t('why.noEstimate'));
@@ -948,6 +949,7 @@
   function showLanguage(){
     I18N.apply(document);document.title=t('app.title');
     $('#lang-select').value=I18N.lang();
+    $('#engine-demo-link').href=`replay/?demo=521084500&lang=${I18N.lang()}`;
     if(siteVersion)$('#site-version').textContent=versionText(siteVersion);
   }
   function switchLanguage(next){

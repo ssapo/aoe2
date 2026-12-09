@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#09090b">
-<title>엔진 재생 · AoE2 리플 분석</title>
+<title data-i18n="engine.title">엔진 재생 · AoE2 리플 분석</title>
 <link rel="icon" href="../icon.svg" type="image/svg+xml">
 <style>
   :root { color-scheme: dark; --bg: #09090b; --panel: #151517; --text: #f1eff4; --muted: #aaa8b4; --ok: #d2aaff; --bad: #ffada9; --warn: #edcc96; --accent: #d2aaff; --action: #831bd3; --action-end: #9531df; --control: #282830; --line: #62596f; }
@@ -56,59 +56,60 @@
 </head>
 <body>
 <header>
-  <a href="../">← 경기 기록</a>
-  <h1>엔진 재생 <small>(PC)</small></h1>
+  <a href="../" data-i18n="engine.history">← 경기 기록</a>
+  <h1> <span data-i18n="engine.heading">엔진 재생</span> <small>(PC)</small></h1>
   <span id="status" role="status"></span>
 </header>
 <main>
   <section id="demoNote" class="demo" hidden>
-    <p><strong>엔진 재현 데모</strong> — 리플에 담긴 건 양쪽의 명령뿐이에요. genie 엔진이 그 명령만으로 경기 전체를 처음부터 다시 계산했고, 그 결과를 그대로 보여 줘요. 유닛 하나하나의 위치·행동·체력이 엔진 계산이에요.</p>
-    <p>리플에는 게임이 약 6.5초마다 남긴 확인 값(선수별 자원·유닛 수·위치 합계 등 11개)이 들어 있어요. 엔진 결과와 비교하면 <span id="demoCheck"></span>. 보라색 막대가 확인된 구간이에요. (이 데모를 계산한 엔진: R65g, 2026-11-26)</p>
-    <p class="demo-pick">다른 데모: <span id="demoPick"></span></p>
+    <p><strong data-i18n="engine.demo">엔진 재현 데모</strong> <span data-i18n="engine.demoAbout">— 리플에 담긴 건 양쪽의 명령뿐이에요. genie 엔진이 그 명령만으로 경기 전체를 처음부터 다시 계산했고, 그 결과를 그대로 보여 줘요. 유닛 하나하나의 위치·행동·체력이 엔진 계산이에요.</span> </p>
+    <p> <span data-i18n="engine.checkIntro">리플에는 게임이 약 6.5초마다 남긴 확인 값(선수별 자원·유닛 수·위치 합계 등 11개)이 들어 있어요. 엔진 결과와 비교하면</span> <span id="demoCheck"></span> <span data-i18n="engine.checkOutro">. 보라색 막대가 확인된 구간이에요. (이 데모를 계산한 엔진: R65g, 2026-11-26)</span> </p>
+    <p class="demo-pick"> <span data-i18n="engine.otherDemos">다른 데모:</span> <span id="demoPick"></span></p>
   </section>
-  <section id="setup" aria-label="재생 준비">
-    <p class="note">genie 엔진이 리플의 명령을 그대로 다시 실행해 경기를 재현해요. 아직 완벽하지 않아서, 기록과 맞는지 확인된 구간(보라색)이 지나면 "확인 안 됨"으로 표시해요. 게임 데이터는 내 PC의 게임 폴더에서 읽고, 어디로도 보내지 않아요.</p>
+  <section id="setup" aria-label="재생 준비" data-i18n-aria="engine.setup">
+    <p class="note" data-i18n="engine.localData">genie 엔진이 리플의 명령을 그대로 다시 실행해 경기를 재현해요. 아직 완벽하지 않아서, 기록과 맞는지 확인된 구간(보라색)이 지나면 "확인 안 됨"으로 표시해요. 게임 데이터는 내 PC의 게임 폴더에서 읽고, 어디로도 보내지 않아요.</p>
     <div class="step">
-      <h2>1. 게임 데이터 폴더</h2>
-      <div>AoE2 DE 설치 폴더의 <code>resources\_common\dat</code> 폴더를 골라 주세요. 예: <code>C:\Program Files (x86)\Steam\steamapps\common\AoE2DE\resources\_common\dat</code></div>
-      <div class="row"><input type="file" id="fDat" webkitdirectory multiple aria-label="게임 데이터 폴더"><span id="datStatus"></span></div>
+      <h2 data-i18n="engine.dataFolder">1. 게임 데이터 폴더</h2>
+      <div> <span data-i18n="engine.dataPrefix">AoE2 DE 설치 폴더의</span> <code>resources\_common\dat</code> <span data-i18n="engine.dataSuffix">폴더를 골라 주세요. 예:</span> <code>C:\Program Files (x86)\Steam\steamapps\common\AoE2DE\resources\_common\dat</code></div>
+      <div class="row"><input type="file" id="fDat" webkitdirectory multiple aria-label="게임 데이터 폴더" data-i18n-aria="engine.dataInput"><span id="datStatus"></span></div>
     </div>
     <div class="step">
-      <h2>2. 리플</h2>
+      <h2 data-i18n="engine.replay">2. 리플</h2>
       <div id="recAuto"></div>
-      <div class="row"><label>리플 파일 직접 고르기 <input type="file" id="fRec" accept=".aoe2record,.zip"></label><span id="recStatus"></span></div>
+      <div class="row"><label> <span data-i18n="engine.pickFile">리플 파일 직접 고르기</span> <input type="file" id="fRec" accept=".aoe2record,.zip"></label><span id="recStatus"></span></div>
     </div>
-    <div class="row"><button class="primary" id="bStart" disabled>재생 시작</button><span class="note">처음 불러올 때 몇 초 걸려요.</span></div>
+    <div class="row"><button class="primary" id="bStart" disabled data-i18n="engine.start">재생 시작</button><span class="note" data-i18n="engine.firstLoad">처음 불러올 때 몇 초 걸려요.</span></div>
   </section>
   <div id="stage" hidden>
     <canvas id="map"></canvas>
     <div id="tip"></div>
-    <div id="unverified">확인 안 됨</div>
-    <button id="reset" title="지도 전체 보기">전체 보기</button>
-    <button id="full" title="지도를 화면 가득 (Esc로 돌아오기)">크게</button>
+    <div id="unverified" data-i18n="engine.unverified">확인 안 됨</div>
+    <button id="reset" title="지도 전체 보기" data-i18n-title="engine.resetTitle" data-i18n="engine.reset">전체 보기</button>
+    <button id="full" title="지도를 화면 가득 (Esc로 돌아오기)" data-i18n-title="engine.fullTitle" data-i18n="engine.full">크게</button>
     <div id="zoomInfo"></div>
   </div>
   <div id="side" hidden>
     <div><span id="clock">00:00</span><span id="clockMark"></span></div>
     <div class="row">
-      <button id="bPlay" disabled>재생</button>
-      <label>속도 <select id="speed"><option>1</option><option>2</option><option selected>4</option><option>8</option><option>16</option><option>32</option></select>배</label>
-      <label><input type="checkbox" id="unitLabels"> 유닛 이름 항상</label>
+      <button id="bPlay" disabled data-i18n="engine.play">재생</button>
+      <label> <span data-i18n="engine.speed">속도</span> <select id="speed"><option>1</option><option>2</option><option selected>4</option><option>8</option><option>16</option><option>32</option></select> <span data-i18n="engine.speedUnit">배</span> </label>
+      <label><input type="checkbox" id="unitLabels"> <span data-i18n="engine.names">유닛 이름 항상</span> </label>
     </div>
     <div class="row">
-      <label>시야 <select id="fog"><option value="0">끔</option></select></label>
-      <label>가림 <select id="fogMode"><option value="fog" selected title="전부 보이고 시야 밖은 어둡게">안개만</option><option value="game" title="못 본 곳은 검게, 상대는 보이는 곳만">게임처럼</option></select></label>
-      <label>유닛 크기 <select id="markScale"><option value="1">보통</option><option value="1.5" selected>크게</option><option value="2">아주 크게</option></select></label>
+      <label> <span data-i18n="engine.los">시야</span> <select id="fog"><option value="0" data-i18n="engine.off">끔</option></select></label>
+      <label> <span data-i18n="engine.fog">가림</span> <select id="fogMode"><option value="fog" selected title="전부 보이고 시야 밖은 어둡게" data-i18n-title="engine.fogOnlyTitle" data-i18n="engine.fogOnly">안개만</option><option value="game" title="못 본 곳은 검게, 상대는 보이는 곳만" data-i18n-title="engine.fogGameTitle" data-i18n="engine.fogGame">게임처럼</option></select></label>
+      <label> <span data-i18n="engine.unitSize">유닛 크기</span> <select id="markScale"><option value="1" data-i18n="engine.normal">보통</option><option value="1.5" selected data-i18n="engine.large">크게</option><option value="2" data-i18n="engine.extraLarge">아주 크게</option></select></label>
     </div>
-    <input type="range" id="seek" min="0" max="1000" value="0" disabled aria-label="시간">
-    <div id="span" title="보라색: 기록과 맞는지 확인된 구간 · 빨강: 계산했지만 확인 안 됨"><i id="spanDone"></i><i id="spanOk"></i></div>
+    <input type="range" id="seek" min="0" max="1000" value="0" disabled aria-label="시간" data-i18n-aria="engine.seek">
+    <div id="span" title="보라색: 기록과 맞는지 확인된 구간 · 빨강: 계산했지만 확인 안 됨" data-i18n-title="engine.verifiedTitle"><i id="spanDone"></i><i id="spanOk"></i></div>
     <div id="players"></div>
-    <div class="row legend"><span>■ 건물</span><span>▲ 유닛</span><span>● 일꾼</span><span style="color:#8b7d6b">▲ 가이아 동물</span><span style="color:#3f8a4b">■ 나무</span><span style="color:#8d9768">■ 땅</span><span style="color:#d4b13a">■ 금</span><span style="color:#9a9a9a">■ 돌</span><span style="color:#a17a4f">■ 절벽(못 지나감)</span><span style="color:#c0508a">■ 열매</span><span>▭ 성벽·농장은 실제 크기</span></div>
-    <small>휠·두 손가락으로 확대, 끌어서 이동, 유닛에 마우스를 올리거나 누르면 정보가 나와요. 건물 이름은 항상, 유닛 이름은 가까이 확대하면 보여요. 시야를 고르면 그 선수가 지금 보는 곳이 밝게 나와요. 가림 "안개만"은 지도와 유닛을 전부 보여 주고 시야 밖만 어둡게, "게임처럼"은 본 적 없는 곳은 검게, 본 적 있는 곳은 어둡게, 상대 유닛은 보이는 곳에서만 보여 줘요. 시야 "끔"이면 가림 없이 전부 보여요.</small>
+    <div class="row legend"><span data-i18n="engine.buildings">■ 건물</span><span data-i18n="engine.units">▲ 유닛</span><span data-i18n="engine.villagers">● 일꾼</span><span style="color:#8b7d6b" data-i18n="engine.gaia">▲ 가이아 동물</span><span style="color:#3f8a4b" data-i18n="engine.trees">■ 나무</span><span style="color:#8d9768" data-i18n="engine.land">■ 땅</span><span style="color:#d4b13a" data-i18n="engine.gold">■ 금</span><span style="color:#9a9a9a" data-i18n="engine.stone">■ 돌</span><span style="color:#a17a4f" data-i18n="engine.cliffs">■ 절벽(못 지나감)</span><span style="color:#c0508a" data-i18n="engine.berries">■ 열매</span><span data-i18n="engine.footprint">▭ 성벽·농장은 실제 크기</span></div>
+    <small data-i18n="engine.help">휠·두 손가락으로 확대, 끌어서 이동, 유닛에 마우스를 올리거나 누르면 정보가 나와요. 건물 이름은 항상, 유닛 이름은 가까이 확대하면 보여요. 시야를 고르면 그 선수가 지금 보는 곳이 밝게 나와요. 가림 "안개만"은 지도와 유닛을 전부 보여 주고 시야 밖만 어둡게, "게임처럼"은 본 적 없는 곳은 검게, 본 적 있는 곳은 어둡게, 상대 유닛은 보이는 곳에서만 보여 줘요. 시야 "끔"이면 가림 없이 전부 보여요.</small>
     <pre id="info">-</pre>
   </div>
 </main>
-<script src="names.js?v=20261126i"></script>
-<script src="replay.js?v=20261126i"></script>
+<script src="../i18n.js?v=20261209-en"></script>
+<script src="names.js?v=20261209-en"></script>
+<script src="replay.js?v=20261209-en"></script>
 </body>
 </html>

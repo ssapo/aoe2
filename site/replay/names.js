@@ -1,9 +1,13 @@
 // 엔진 재생 (APP-22): 자주 나오는 마스터의 표시 이름. DE 마스터 번호로 손으로 적은 작은 표이고, 게임 문자열
 // 파일은 싣지 않는다. 표에 없는 마스터는 리플 헤더의 내부 이름(예: "VMBAS"), 그것도 없으면 "#번호".
 'use strict';
+const replayI18n=window.SSAPOI18n;
+replayI18n.setLang(replayI18n.lang(),false);
+replayI18n.apply(document);
+const replayText=(ko,en)=>replayI18n.lang()==='en'?en:ko;
 const MASTER_NAMES = {
   // 장식 새: 하늘을 맴돌 뿐, 사냥·시야·경기 결과와 상관없음
-  96: 'Hawk (장식)', 917: 'Vulture (장식)', 1305: 'Vulture (장식)', 2578: 'Raven (장식)', 816: 'Macaw (장식)', 1028: 'Stork (장식)', 2742: 'Flamingo (장식)',
+  96: replayText('Hawk (장식)',"Hawk (decoration)"), 917: replayText('Vulture (장식)',"Vulture (decoration)"), 1305: replayText('Vulture (장식)',"Vulture (decoration)"), 2578: replayText('Raven (장식)',"Raven (decoration)"), 816: replayText('Macaw (장식)',"Macaw (decoration)"), 1028: replayText('Stork (장식)',"Stork (decoration)"), 2742: replayText('Flamingo (장식)',"Flamingo (decoration)"),
   // 일꾼 (작업별 남/여)
   83: 'Villager', 293: 'Villager', 118: 'Builder', 212: 'Builder', 120: 'Forager', 354: 'Forager',
   122: 'Hunter', 216: 'Hunter', 123: 'Lumberjack', 218: 'Lumberjack', 124: 'Stone Miner', 220: 'Stone Miner',
@@ -29,11 +33,11 @@ const MASTER_NAMES = {
 const UNLABELLED = new Set([618, 619, 620, 1651]);
 // 엔진의 행동 종류(ActionKind 번호)를 말로
 const ACTION_NAMES = {
-  1: '이동', 3: '들어가기', 4: '정찰', 6: '사냥', 7: '전투', 9: '공격', 13: '경계',
-  101: '건설', 102: '생산', 103: '연구', 104: '개종', 105: '치료', 106: '수리',
-  107: '몰이', 110: '채집', 111: '교역', 136: '내려놓기',
+  1: replayText('이동',"Move"), 3: replayText('들어가기',"Enter"), 4: replayText('정찰',"Scout"), 6: replayText('사냥',"Hunt"), 7: replayText('전투',"Fight"), 9: replayText('공격',"Attack"), 13: replayText('경계',"Guard"),
+  101: replayText('건설',"Build"), 102: replayText('생산',"Train"), 103: replayText('연구',"Research"), 104: replayText('개종',"Convert"), 105: replayText('치료',"Heal"), 106: replayText('수리',"Repair"),
+  107: replayText('몰이',"Lure"), 110: replayText('채집',"Gather"), 111: replayText('교역',"Trade"), 136: replayText('내려놓기',"Drop off"),
 };
 // 들고 있는 자원: 0 식량, 1 나무, 2 돌, 3 금, 15-17 고기
-const HELD_NAMES = { 0: '식량', 1: '나무', 2: '돌', 3: '금', 15: '고기', 16: '고기', 17: '고기' };
+const HELD_NAMES = { 0: replayText('식량',"Food"), 1: replayText('나무',"Wood"), 2: replayText('돌',"Stone"), 3: replayText('금',"Gold"), 15: replayText('고기',"Meat"), 16: replayText('고기',"Meat"), 17: replayText('고기',"Meat") };
 // 장식 새: 하늘을 맴돌 뿐 경기에 영향이 없어 그리지 않음
 const DECOR_BIRDS = new Set([96, 917, 1305, 2578, 816, 1028, 2742]);
