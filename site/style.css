@@ -592,6 +592,9 @@ details.timeline-history[open]>summary{margin-bottom:10px}
 .verdict-outcome-win {color:var(--accent);background:var(--accent-bg)}
 .verdict-card h3 {margin:0;color:var(--ink);font-size:clamp(18px, 3vw, 23px);line-height:1.35;overflow-wrap:anywhere}
 .verdict-summary {margin:6px 0 0;color:var(--muted-strong);font-size:13px;line-height:1.55}
+.verdict-battle {margin:8px 0 0;padding-left:19px;color:var(--muted-strong);font-size:13px;line-height:1.55}
+.verdict-battle li+li {margin-top:3px}
+.verdict-battle strong {color:var(--accent);font-variant-numeric:tabular-nums}
 .verdict-card>small {display:block;margin-top:10px;color:var(--muted-strong);font-size:11px;line-height:1.45}
 .verdict-flow {
   display:grid;

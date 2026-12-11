@@ -10,6 +10,23 @@ function match(result,mine,theirs,{dur=1800,v=[null,null],engine}={}){
 }
 const army=(from,n,label='Knight')=>Array.from({length:n},(_,i)=>q(from+i*5,label));
 
+test('recorded battle evidence produces a localized verdict with the supporting observations',()=>{
+  const m=match('win',side({성주:802.98},[]),side({성주:640.86},[]),{dur:1303.15});
+  m.analysis.battle_evidence={
+    conversion:{side:'mine',first_seconds:1232.26,last_seconds:1284.46,first_count:3,count:4,workshop_seconds:1011.26},
+    withdrawal:{side:'theirs',count:2,delete_seconds:1292.19,resign_seconds:1303.15},
+  };
+  const verdict=V.of(m,'ko');
+  assert.equal(verdict.kind,'battle-evidence');
+  assert.match(verdict.title,/최소 4기 전향 정황/);
+  assert.match(verdict.summary,/삭제하고 항복/);
+  assert.deepEqual(verdict.battle.map(e=>e.seconds),[undefined,1011.26,1232.26,1284.46,1292.19,1303.15]);
+  assert.match(verdict.battle[2].text,/3기/);
+  assert.match(V.of(m,'en').title,/at least 4 enemy units/);
+  m.analysis.battle_evidence=null;
+  assert.notEqual(V.of(m,'ko').kind,'battle-evidence');
+});
+
 test('a held castle and timed defensive research explain an early Imperial lead lost',()=>{
   const ours=side({왕정:1402.23},army(2600,20,'Hand Cannoneer'));
   const defense=[

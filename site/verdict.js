@@ -135,6 +135,43 @@
   return out.sort((x,y)=>y.weight-x.weight);
  }
  const RESULT={win:'result.win',loss:'result.loss'};
+ function battleReview(a,mine,theirs){
+  const {conversion:transfer,withdrawal}=a.battle_evidence||{};
+  if(!transfer&&!withdrawal)return null;
+  const phase=[];
+  if(transfer){
+   const home=transfer.side==='mine';
+   const ownAge=reachOf(mine,3),opponentAge=reachOf(theirs,3);
+   if(ownAge!=null&&opponentAge!=null&&Math.abs(ownAge-opponentAge)>=60&&
+      Math.max(ownAge,opponentAge)<=transfer.first_seconds){
+    phase.push({text:T('verdict.battleAges',{mine:mmss(ownAge),theirs:mmss(opponentAge)})});
+   }
+   if(Number.isFinite(transfer.workshop_seconds)){
+    phase.push({seconds:transfer.workshop_seconds,text:T(home?'verdict.battleWorkshopTheirs':'verdict.battleWorkshopMine')});
+   }
+   phase.push({seconds:transfer.first_seconds,
+    text:T(home?'verdict.battleTransferMine':'verdict.battleTransferTheirs',{count:transfer.first_count})});
+   if(transfer.last_seconds>transfer.first_seconds){
+    phase.push({seconds:transfer.last_seconds,text:T('verdict.battleTransferTotal',{count:transfer.count})});
+   }
+  }
+  if(withdrawal){
+   const home=withdrawal.side==='mine';
+   phase.push({seconds:withdrawal.delete_seconds,
+    text:T(home?'verdict.battleDeleteMine':'verdict.battleDeleteTheirs',{count:withdrawal.count})});
+   phase.push({seconds:withdrawal.resign_seconds,text:T(home?'verdict.battleResignMine':'verdict.battleResignTheirs')});
+  }
+  const mineBenefits=transfer?transfer.side==='mine':withdrawal.side==='theirs';
+  const title=T(transfer?(mineBenefits?'verdict.battleTitleMine':'verdict.battleTitleTheirs'):'verdict.battleTitleWithdrawal',
+   {count:transfer?.count});
+  const short=transfer?T(mineBenefits?'verdict.battleShortMine':'verdict.battleShortTheirs',{count:transfer.count}):title;
+  const pressureBroke=transfer&&withdrawal&&transfer.side!==withdrawal.side&&
+   withdrawal.delete_seconds>=transfer.last_seconds&&withdrawal.delete_seconds-transfer.last_seconds<=90;
+  const summary=pressureBroke?T(mineBenefits?'verdict.battleDefenseMine':'verdict.battleDefenseTheirs'):'';
+  return {tone:mineBenefits?'good':'bad',kind:'battle-evidence',title,short,text:title,
+   summary,battle:phase.sort((a,b)=>(a.seconds??-1)-(b.seconds??-1))};
+ }
+
  // {tone: 'good' | 'bad' | 'plain', kind, short, text, label}; language: 'ko' | 'en' (default: the page's)
  function of(match,language){
   LANG=language||null;
@@ -147,6 +184,8 @@
   const other=a.opponents?.length===1?a.opponents[0]:null,dur=Number(a.duration_game_seconds);
   if(!other)return reason(T('verdict.no1v1'));
   if(!(dur>0))return reason(T('verdict.noLength'));
+  const battle=battleReview(a,a.metrics,other.metrics);
+  if(battle)return {...battle,label};
   const all=signals(a,other,dur),want=match.result==='loss'?true:match.result==='win'?false:null;
   const pick=all.find(s=>s.worse!==null&&(want===null||s.worse===want));
   if(pick)return {tone:pick.worse?'bad':'good',kind:pick.kind,short:pick.short,text:pick.text,label,evidence:pick.evidence};

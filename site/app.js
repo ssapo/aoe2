@@ -545,8 +545,9 @@
   function verdictCard(m){
     const v=window.SSAPOVerdict?.of(m);if(!v)return '';
     const outcome=m.result==='win'?'win':m.result==='loss'?'loss':'unknown';
-    const headline=v.evidence?.title||v.short;
-    const details=v.evidence?castleVerdict(v.evidence):
+    const headline=v.title||v.evidence?.title||v.short;
+    const battle=v.battle?.map(row=>`<li>${Number.isFinite(row.seconds)?`<strong>${fmtTime(Math.round(row.seconds))}</strong> `:''}${esc(row.text)}</li>`).join('');
+    const details=battle?`${v.summary?`<p class="verdict-summary">${esc(v.summary)}</p>`:''}<ul class="verdict-battle">${battle}</ul>`:v.evidence?castleVerdict(v.evidence):
       `${v.text!==v.short?`<p class="verdict-summary">${esc(v.text)}</p>`:''}${v.kind!=='none'?`<small>${t('verdict.note')}</small>`:''}`;
     return `<section class="verdict-card verdict-${v.tone}" data-section="verdict" aria-labelledby="verdict-heading">
       <div class="verdict-meta"><span class="verdict-label">${t('verdict.cardLabel')}</span><span class="verdict-outcome verdict-outcome-${outcome}">${t('result.'+outcome)}</span></div>
