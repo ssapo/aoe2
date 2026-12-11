@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 MAX_DOWNLOAD = 64 * 1024 * 1024
 MAX_REPLAY = 256 * 1024 * 1024
 AGE_IDS = {101: '봉건', 102: '성주', 103: '왕정'}
-ANALYSIS_REVISION = 49
+ANALYSIS_REVISION = 50
 
 # Progress of one run for the collect button (APP-28): stage id -> the line the site shows.
 PROGRESS_STAGES = {
@@ -408,11 +408,24 @@ def analyze_replay(raw, own_id):
     own = next((p for p in match.players if p.profile_id == own_id), None)
     if own is None:
         raise ValueError('리플에서 본인 프로필을 확인할 수 없습니다.')
+    from battle_evidence import battle_evidence, replay_end
+    ending = replay_end(match, own) if len(match.players) == 2 else None
+    raid_tracker = None
+    if len(match.players) == 2:
+        from raid_evidence import RaidTracker
+        end = (match.duration + match.restored_at).total_seconds()
+        cutoff = ending.get('gg_seconds', ending['resign_seconds']) if ending else end
+        raid_tracker = RaidTracker(match, cutoff)
     from mapview import building_map
     map_view = building_map(match, own)
     if map_view is not None:
         from movement import command_activity
-        map_view['command_activity'] = command_activity(decoded, match, own, keep_ids=True)
+        map_view['command_activity'] = command_activity(
+            decoded, match, own, keep_ids=True, observe=raid_tracker.observe if raid_tracker else None)
+    elif raid_tracker:
+        from movement import recorded_actions
+        for action in recorded_actions(decoded, match):
+            raid_tracker.observe(*action)
     own_metrics = command_metrics(match, own)
     from details import detailed_metrics
     own_metrics.update(detailed_metrics(match, own))
@@ -423,8 +436,6 @@ def analyze_replay(raw, own_id):
                   'metrics': dict(command_metrics(match, p), **detailed_metrics(match, p),
                                   food_evidence=food.get(p.number), berry_switches=berry.get(p.number))}
                  for p in match.players if p.number != own.number and p not in (own.team or [])]
-    from battle_evidence import battle_evidence, replay_end
-    ending = replay_end(match, own) if len(match.players) == 2 else None
     battle = battle_evidence(map_view, match, own, own_metrics, opponents[0]['metrics'], ending) if len(opponents) == 1 else None
     try:
         from state_curve import state_curve
@@ -499,6 +510,7 @@ def analyze_replay(raw, own_id):
         'castle_pressure': pressure,
         'battle_evidence': battle,
         'replay_end': ending,
+        'villager_raids': raid_tracker.result(own.number) if raid_tracker else None,
         'parser': 'mgz', 'analysis_revision': ANALYSIS_REVISION, 'duration_game_seconds': seconds(match.duration + match.restored_at),
         'civilization': own.civilization, 'random_civ': randoms.get(own.profile_id), 'map': match.map.name, 'map_view': map_view,
         'metrics': own_metrics, 'opponents': opponents, 'state_curve': curve, 'housing': housed, 'engine_income': earned, **({'engine_missing': True} if engine_missing else {}), **({'engine_ran': True} if engine_ran else {}), 'game_build': getattr(match, 'build_version', None),
@@ -712,6 +724,50 @@ def upgrade_analysis(row, existing, match, own_id):
     return True
 
 
+def replay_attempts(row):
+    return row.get('attempts', 0) if row.get('attempt_revision') == ANALYSIS_REVISION else 0
+
+
+def can_analyze_uncollected(row):
+    status = row.get('analysis_status')
+    if status not in (None, 'pending', 'unavailable', 'parser_error'):
+        return False
+    attempts = replay_attempts(row)
+    return (attempts < 3
+            or (status == 'parser_error' and 'analysis_error' not in row and attempts < 4)
+            or (NOT_A_REPLAY in row.get('analysis_error', '') and attempts < 8))
+
+
+def analyze_uncollected(row, existing, match, own_id):
+    """Fill a listed or archived row using the same replay analysis and retry policy."""
+    row['attempts'] = replay_attempts(existing) + 1
+    row['attempt_revision'] = ANALYSIS_REVISION
+    row['analysis_status'] = 'unavailable'
+    row.pop('analysis_error', None)
+    PROGRESS.next_match(row['id'])
+    for url in replay_urls(match, own_id):
+        PROGRESS.stage('download')
+        try:
+            raw = fetch(url)
+        except Exception:
+            continue
+        PROGRESS.stage('analyse')
+        try:
+            row['analysis'] = analyze_replay(raw, own_id)
+            row['analysis_status'] = 'complete'
+            row.pop('analysis_error', None)
+            break
+        except Exception as error:
+            row['analysis_status'] = 'unavailable' if str(error).startswith(NOT_A_REPLAY) else 'parser_error'
+            row['analysis_error'] = f'{type(error).__name__}: {str(error)[:160]}'.rstrip(': ')
+            print(f'analysis failed {row["id"]}: {row["analysis_error"]}', file=sys.stderr)
+    row['analysis_note'] = {
+        'complete': '명령 기록 분석 완료',
+        'unavailable': SERVER_NO_REPLAY if NOT_A_REPLAY in row.get('analysis_error', '') else '공개 리플을 확보하지 못했습니다.',
+        'parser_error': '리플 형식이 현재 파서와 호환되지 않거나 분석에 실패했습니다.',
+    }[row['analysis_status']]
+
+
 def planned_matches(pending, old, config, own_id, budget, spare):
     """How many matches this run will analyse - for the progress display only (an estimate from the same
     conditions as the loop in main; Progress raises it if more are started)."""
@@ -731,10 +787,11 @@ def planned_matches(pending, old, config, own_id, budget, spare):
         existing = old.get(key, {})
         if existing.get('analysis_status') == 'complete':
             outdated += bool(needs_upgrade(existing.get('analysis'), key)) and retries_left(existing)
-        elif existing.get('attempts', 0) < 3:
+        elif can_analyze_uncollected(existing):
             fresh += 1
-    outdated += sum(1 for row in old.values() if row['id'] not in listed and row.get('analysis_status') == 'complete'
-                    and needs_upgrade(row.get('analysis'), row['id']) and retries_left(row))
+    outdated += sum(1 for row in old.values() if row['id'] not in listed and (
+        (row.get('analysis_status') == 'complete' and needs_upgrade(row.get('analysis'), row['id'])
+         and retries_left(row)) or can_analyze_uncollected(row)))
     fresh = min(fresh, budget)
     return fresh + min(outdated, budget - fresh + spare)
 
@@ -803,11 +860,6 @@ def main():
         for key in ('civ_choice', 'civ_choice_tries'):
             if key in existing:
                 row[key] = existing[key]
-        # APP-36 (user 12-06: "a failure must work later"): a match that failed gets 3 fresh tries after every
-        # analysis revision, so a collector fix also reaches the matches it had already given up on
-        if existing.get('analysis_status') not in (None, 'complete') and 'attempts' in existing \
-                and existing.get('attempt_revision') != ANALYSIS_REVISION:
-            existing = {**existing, 'attempts': 0}
         if existing.get('analysis_status') == 'complete':
             # Keep analysis, but refresh finalized outcome and rating.
             row.update({k: existing[k] for k in ('analysis', 'analysis_status', 'attempts', 'analysis_upgrade') if k in existing})
@@ -817,40 +869,9 @@ def main():
                         spare -= 1
                     else:
                         budget -= 1
-        # a parser_error from before 12-06 has no recorded cause: one more try records it (APP-32)
-        elif budget and has_time() and (existing.get('attempts', 0) < 3 or (
-                existing.get('analysis_status') == 'parser_error' and 'analysis_error' not in existing
-                and existing.get('attempts', 0) < 4) or (
-                # APP-36: the server answered with no replay — often only for a while (#525469000 failed 4 times on
-                # 12-05/06, then the same address gave the 805 KB replay): keep asking, up to 8 tries in all
-                NOT_A_REPLAY in existing.get('analysis_error', '') and existing.get('attempts', 0) < 8)):
+        elif budget and has_time() and can_analyze_uncollected(existing):
             budget -= 1
-            row['attempts'] = existing.get('attempts', 0) + 1
-            row['attempt_revision'] = ANALYSIS_REVISION
-            row['analysis_status'] = 'unavailable'
-            PROGRESS.next_match(row['id'])
-            for url in replay_urls(match, own_id):
-                PROGRESS.stage('download')
-                try:
-                    raw = fetch(url)
-                except Exception:
-                    continue
-                PROGRESS.stage('analyse')
-                try:
-                    row['analysis'] = analyze_replay(raw, own_id)
-                    row['analysis_status'] = 'complete'
-                    break
-                except Exception as error:
-                    row['analysis_status'] = 'parser_error'
-                    # APP-32: keep the cause (type and first words) so a failed match says why
-                    row['analysis_error'] = f'{type(error).__name__}: {str(error)[:160]}'.rstrip(': ')
-                    print(f'analysis failed {row["id"]}: {row["analysis_error"]}', file=sys.stderr)
-                    if str(error).startswith(NOT_A_REPLAY):
-                        # APP-36: the server sent an error page instead of a replay — no replay, not a parser failure
-                        row['analysis_status'] = 'unavailable'
-            row['analysis_note'] = {'complete': '명령 기록 분석 완료',
-                                    'unavailable': SERVER_NO_REPLAY if NOT_A_REPLAY in row.get('analysis_error', '') else '공개 리플을 확보하지 못했습니다.',
-                                    'parser_error': '리플 형식이 현재 파서와 호환되지 않거나 분석에 실패했습니다.'}[row['analysis_status']]
+            analyze_uncollected(row, existing, match, own_id)
         else:
             row.update({k: existing[k] for k in ('analysis_status', 'attempts', 'analysis_note', 'analysis_error', 'attempt_revision') if k in existing})
             # APP-36: rows saved as parser_error before 12-06 whose cause was the server's non-replay answer
@@ -860,22 +881,26 @@ def main():
             row['map'] = row['analysis']['map']
         old[row['id']] = row
         listed.add(row['id'])
-    # Kept rows the API no longer lists: their replay is asked for by match id alone, so an
-    # outdated analysis is brought up to date with what is left of this run's budget, newest first.
+    # Archived rows use the match ID alone, including matches that left the API before their first analysis.
     for row in sorted(old.values(), key=lambda m: m.get('started_at') or 0, reverse=True):
         if not (budget or spare) or not has_time():
             break
-        if row['id'] in listed or row.get('analysis_status') != 'complete':
+        if row['id'] in listed:
             continue
-        if not needs_upgrade(row.get('analysis'), row['id']):
+        match = {'id': row['id']}
+        if row.get('analysis_status') == 'complete':
+            if not needs_upgrade(row.get('analysis'), row['id']) or not upgrade_analysis(row, row, match, own_id):
+                continue
+        elif can_analyze_uncollected(row):
+            analyze_uncollected(row, row, match, own_id)
+        else:
             continue
-        if upgrade_analysis(row, row, {'id': row['id']}, own_id):
-            if spare:
-                spare -= 1
-            else:
-                budget -= 1
-            if row.get('analysis'):
-                row['map'] = row['analysis'].get('map', row.get('map'))
+        if spare:
+            spare -= 1
+        else:
+            budget -= 1
+        if row.get('analysis'):
+            row['map'] = row['analysis'].get('map', row.get('map'))
     PROGRESS.stage('wrapup')
     civ_choices(old.values(), own_id, max(0, min(args.header_limit, 60)))
     for row in old.values():

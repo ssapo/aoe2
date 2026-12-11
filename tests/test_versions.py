@@ -77,7 +77,7 @@ class VersionTests(unittest.TestCase):
              'analysis_upgrade': {'revision': r, 'attempts': 1}},
             {'analysis_status': 'pending', 'analysis': None},
         ]
-        self.assertEqual(backlog.outdated({'matches': rows}), 2)
+        self.assertEqual(backlog.outdated({'matches': rows}), 3)
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             (root / 'profiles/5').mkdir(parents=True)
@@ -85,7 +85,7 @@ class VersionTests(unittest.TestCase):
             (root / 'profiles/5/report.json').write_text(json.dumps({'matches': rows[1:2]}), encoding='utf-8')
             (root / 'profiles/6').mkdir()
             (root / 'profiles/6/report.json').write_text('not json', encoding='utf-8')
-            self.assertEqual(backlog.backlog(root), 3)
+            self.assertEqual(backlog.backlog(root), 4)
 
     def test_analysis_made_without_the_engine_is_redone_once_a_run_has_it(self):
         # 12-03: the engine patch could not be fetched in one run, and 14 matches were analysed without it

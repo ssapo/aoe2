@@ -190,6 +190,37 @@
   return {tone:'plain',kind:long?'long':'even',short:T(long?'verdict.long':'verdict.even',{n:Math.round(dur/60)}),text,label};
  }
 
+ function raidEvidence(match){
+  const a=match?.analysis, raids=a?.villager_raids;
+  if(!a)return {state:match?.analysis_status==='pending'?'pending':'unavailable'};
+  if(!Object.hasOwn(a,'villager_raids'))return {state:'older'};
+  if(!Array.isArray(raids))return {state:'unsupported'};
+  if(!raids.length)return {state:'clear'};
+  const choices=['mine','theirs'].flatMap(side=>{
+   const matches=raids.filter(raid=>raid.side===side);
+   const paired=raid=>raid.episodes.some(e=>e.other_side_pressure);
+   matches.sort((a,b)=>Number(paired(b))-Number(paired(a))||b.targets-a.targets);
+   return matches.length?[{...matches[0],sites:matches.length}]:[];
+  });
+  const end=a.replay_end?.gg_seconds??a.replay_end?.resign_seconds??a.duration_game_seconds;
+  const window=[Math.max(0,end-300),end];
+  const mine=army(queue(a.metrics),window),theirs=army(queue(a.opponents?.[0]?.metrics),window);
+  return {state:'found',choices,end,mine,theirs};
+ }
+
+ function raidVerdict(match,raid,label){
+  if(raid.state!=='found'||!['win','loss'].includes(match.result))return null;
+  const side=match.result==='win'?'mine':'theirs';
+  const area=raid.choices.find(x=>x.side===side);
+  if(!area)return null;
+  const last=area.episodes.at(-1).last_seconds;
+  const prior=area.episodes.some(e=>e.other_side_pressure&&e.first_seconds<raid.end-300);
+  const [strong,weak]=side==='mine'?[raid.mine,raid.theirs]:[raid.theirs,raid.mine];
+  if(!prior||raid.end-last>1200||strong<15||strong<weak*1.5)return null;
+  const short=T(side==='mine'?'verdict.raidLeadMine':'verdict.raidLeadTheirs');
+  return {tone:side==='mine'?'good':'bad',kind:'villager-raids',short,text:short,label};
+ }
+
  function battleReview(a,mine,theirs){
   const {conversion:transfer,withdrawal}=a.battle_evidence||{};
   if(!transfer&&!withdrawal)return null;
@@ -243,6 +274,8 @@
   if(battle)return {...battle,label};
   const all=signals(a,other,dur),want=match.result==='loss'?true:match.result==='win'?false:null;
   const pick=all.find(s=>s.worse!==null&&(want===null||s.worse===want));
+  const raid=pick?.kind!=='castle-delay'&&raidVerdict(match,raidEvidence(match),label);
+  if(raid)return raid;
   const pressure=pick?.kind!=='castle-delay'&&pressureReview(a,other,dur,want);
   if(pressure)return {...pressure,label};
   if(pick)return {tone:pick.worse?'bad':'good',kind:pick.kind,short:pick.short,text:pick.text,label,evidence:pick.evidence};
@@ -264,6 +297,6 @@
   if(!(until>0))return tr('verdict.engineNone');
   return dur>0&&until>=dur-1?tr('verdict.engineAll'):tr('verdict.engineUntil',{t:mmss(until)});
  }
- const api={of,feudal,engine,signals,decidedAge};
+ const api={of,feudal,engine,signals,decidedAge,raidEvidence};
  if(typeof module==='object'&&module.exports)module.exports=api;else root.SSAPOVerdict=api;
 })(typeof window==='undefined'?globalThis:window);

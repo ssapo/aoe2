@@ -1,4 +1,4 @@
-"""Print how many stored analyses are still below the current analysis revision and can be retried.
+"""Count stored matches that can receive their first analysis or a revision update.
 
 The collection workflow runs this before and after collecting: while the number goes down, it starts one
 more run itself (GitHub's half-hourly schedule often fires only every few hours), so a revision change
@@ -7,13 +7,17 @@ reaches every stored match without anyone pressing "Run workflow".
 import json
 from pathlib import Path
 
-from collect import ANALYSIS_REVISION, ROOT, needs_upgrade
+from collect import ANALYSIS_REVISION, ROOT, can_analyze_uncollected, needs_upgrade
 
 
 def outdated(report):
     count = 0
     for row in report.get('matches', []) if isinstance(report, dict) else []:
-        if not isinstance(row, dict) or row.get('analysis_status') != 'complete':
+        if not isinstance(row, dict):
+            continue
+        if row.get('analysis_status') != 'complete':
+            if row.get('analysis_status') and can_analyze_uncollected(row):
+                count += 1
             continue
         if not needs_upgrade(row.get('analysis'), row.get('id')):
             continue

@@ -595,6 +595,12 @@ details.timeline-history[open]>summary{margin-bottom:10px}
 .verdict-battle {margin:8px 0 0;padding-left:19px;color:var(--muted-strong);font-size:13px;line-height:1.55}
 .verdict-battle li+li {margin-top:3px}
 .verdict-battle strong {color:var(--accent);font-variant-numeric:tabular-nums}
+.verdict-raids {margin-top:12px;padding-top:10px;border-top:1px solid var(--border);color:var(--muted-strong);font-size:13px;line-height:1.55}
+.verdict-raids h4 {margin:0 0 4px;color:var(--ink);font-size:13px}
+.verdict-raids p {margin:3px 0 0}
+.verdict-raids ul {margin:4px 0 6px;padding-left:18px}
+.verdict-raids li+li {margin-top:6px}
+.verdict-raid-times {color:var(--accent);font-weight:600;font-variant-numeric:tabular-nums}
 .match-verdict>b {white-space:normal;overflow-wrap:anywhere}
 .verdict-card>small {display:block;margin-top:10px;color:var(--muted-strong);font-size:11px;line-height:1.45}
 .verdict-flow {

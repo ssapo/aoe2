@@ -57,6 +57,24 @@ test('mobile unit pressure is described as recorded targets and uncertain record
   assert.match(V.of(m,'en').battle[0].text,/5 distinct units/);
 });
 
+test('repeat raids can explain a late reinforcement gap with prior opposing pressure',()=>{
+  const m=match('loss',side({},army(2200,3)),side({},army(2190,24)),{dur:2400});
+  assert.equal(V.raidEvidence(m).state,'older');
+  m.analysis.villager_raids=[];
+  assert.equal(V.raidEvidence(m).state,'clear');
+  m.analysis.villager_raids=[{side:'theirs',site:[25,107],targets:5,episodes:[
+    {first_seconds:1800,last_seconds:1810,targets:3},
+    {first_seconds:2060,last_seconds:2068,targets:2,
+     other_side_pressure:{first_seconds:1850,last_seconds:2030,castles:1,town_centers:2}},
+    {first_seconds:2250,last_seconds:2260,targets:2},
+  ]}];
+  const raid=V.raidEvidence(m);
+  assert.equal(raid.choices[0].targets,5);
+  assert.deepEqual([raid.mine,raid.theirs],[3,24]);
+  assert.equal(V.of(m,'ko').kind,'villager-raids');
+  assert.notEqual(V.of({...m,result:'win'},'ko').kind,'villager-raids');
+});
+
 test('a held castle and timed defensive research explain an early Imperial lead lost',()=>{
   const ours=side({왕정:1402.23},army(2600,20,'Hand Cannoneer'));
   const defense=[

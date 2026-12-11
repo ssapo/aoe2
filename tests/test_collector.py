@@ -217,7 +217,28 @@ class CollectorTests(unittest.TestCase):
             saved=json.loads(path.read_text(encoding='utf-8'))['matches'][0]
             self.assertEqual(saved['analysis']['analysis_revision'],4)
 
-    def test_upgrade_limit_only_brings_outdated_analyses_up_to_date(self):
+    def test_archived_pending_match_can_receive_its_first_analysis(self):
+        payload={'result':{'code':0},'profiles':[],'matchHistoryStats':[]}
+        rows=[{'id':12,'started_at':10,'players_count':2,'analysis_status':'pending','analysis':None}]
+        result={'analysis_revision':collect.ANALYSIS_REVISION,'map':'Arabia','opponents':[],'villager_raids':[]}
+
+        def fetch(url, limit=None):
+            return json.dumps(payload).encode() if 'getRecentMatchHistory' in url else b'recording'
+
+        with tempfile.TemporaryDirectory() as folder:
+            path=Path(folder)/'report.json'
+            collect.write_json(path,{'schema_version':1,'profile':{'id':1234},'matches':rows})
+            with patch.object(sys,'argv',['collect','--profile-id','1234','--limit','0',
+                                          '--upgrade-limit','1','--header-limit','0','--output',str(path)]), \
+                 patch.object(collect,'fetch',side_effect=fetch), \
+                 patch.object(collect,'analyze_replay',return_value=result) as analyze, patch('review.enrich_report'):
+                collect.main()
+            saved=json.loads(path.read_text(encoding='utf-8'))['matches'][0]
+        analyze.assert_called_once_with(b'recording',1234)
+        self.assertEqual(saved['analysis_status'],'complete')
+        self.assertEqual(saved['analysis'],result)
+
+    def test_upgrade_limit_brings_outdated_analyses_up_to_date(self):
         payload={'result':{'code':0},'profiles':[],'matchHistoryStats':[]}
         rows=[{'id':i,'started_at':i,'players_count':2,'analysis_status':'complete','map':'Old',
                'analysis':{'analysis_revision':4,'map':'Old','opponents':[]}} for i in (1,2,3)]
@@ -243,7 +264,8 @@ class CollectorTests(unittest.TestCase):
             return {'id':match_id,'started_at':started,'players_count':2,'analysis_status':'complete','map':'Old',
                     'analysis':{'analysis_revision':revision,'map':'Old','opponents':[]}}
         rows=[kept(1,10,4),kept(2,30,4),kept(3,20,collect.ANALYSIS_REVISION),kept(4,40,4),
-              {'id':5,'started_at':50,'players_count':2,'analysis_status':'unavailable','analysis':None}]
+              {'id':5,'started_at':50,'players_count':2,'analysis_status':'unavailable','analysis':None,
+               'attempt_revision':collect.ANALYSIS_REVISION,'attempts':3}]
         newer={'analysis_revision':collect.ANALYSIS_REVISION,'map':'Arabia','opponents':[]}
         asked=[]
         def fetch(url,limit=None):
