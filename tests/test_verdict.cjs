@@ -49,12 +49,61 @@ test('late pressure connects the targets before GG on both old and new reports',
   assert.match(V.of(fresh,'en').title,/new enemy position/);
 });
 
+test('pressure from the losing side is reported with the recorded concession',()=>{
+  for(const [result,attacker,defender,title] of [
+    ['win','theirs','mine','상대가 막판에 견제한 뒤 항복'],
+    ['loss','mine','theirs','내가 막판에 견제한 뒤 항복'],
+  ]){
+    const buildings=[
+      {seconds:890,kind:'BUILD',label:'Donjon',x:59,y:51},
+      {seconds:1030,kind:'BUILD',label:'Mining Camp',x:64,y:51},
+    ];
+    const mine=side({},defender==='mine'?buildings:[]);
+    const theirs=side({},defender==='theirs'?buildings:[]);
+    const m=match(result,mine,theirs,{dur:1304.75});
+    m.analysis.replay_end={side:attacker,resign_seconds:1304.75};
+    m.analysis.map_view={order_targets_recorded:true,command_activity:[
+      {kind:'ORDER',side:attacker,seconds:1061.78,x:59,y:51},
+      {kind:'ORDER',side:attacker,seconds:1218.69,x:64,y:51},
+      {kind:'ORDER',side:attacker,seconds:1221.04,x:64,y:51},
+    ]};
+    const verdict=V.of(m,'ko');
+    assert.equal(verdict.kind,'endgame-observed');
+    assert.equal(verdict.tone,'plain');
+    assert.equal(verdict.title,title);
+    assert.match(verdict.summary,/특정하기 어려워요/);
+    assert.deepEqual(verdict.battle.map(e=>e.seconds),[1061.78,1218.69,1304.75]);
+    assert.match(V.of(m,'en').title,/applied late pressure and then resigned/);
+    assert.equal(V.of({...m,result:undefined},'ko').title,'결정 장면 미확인');
+  }
+});
+
+test('a conversion by the losing side leaves the claim about the turning point open',()=>{
+  const m=match('win',side({},[]),side({},[]));
+  m.analysis.replay_end={side:'theirs',resign_seconds:1800};
+  m.analysis.battle_evidence={conversion:{side:'theirs',first_seconds:1750,last_seconds:1785,first_count:3,count:4}};
+  const verdict=V.of(m,'ko');
+  assert.equal(verdict.kind,'endgame-observed');
+  assert.equal(verdict.title,'결정 장면 미확인');
+  assert.match(verdict.battle.at(-1).text,/상대가 항복/);
+
+  m.analysis.battle_evidence.withdrawal={side:'theirs',count:2,delete_seconds:1790,resign_seconds:1800};
+  const withdrawal=V.of(m,'ko');
+  assert.equal(withdrawal.kind,'battle-evidence');
+  assert.equal(withdrawal.tone,'good');
+  assert.doesNotMatch(withdrawal.title,/전향/);
+});
+
 test('mobile unit pressure is described as recorded targets and uncertain records name the limit',()=>{
   const m=match('win',side({},[q(1720,'Knight',3)]),side({},[q(1720,'Camel Rider',3)]));
   assert.match(V.of(m,'ko').text,/승부가 기운 장면.*나 3 · 상대 3/);
   m.analysis.battle_evidence={home_pressure:{side:'mine',first_seconds:1750,last_seconds:1790,count:5}};
   assert.equal(V.of(m,'en').kind,'endgame-home');
   assert.match(V.of(m,'en').battle[0].text,/5 distinct units/);
+  const after=V.of({...m,result:'loss'},'en');
+  assert.equal(after.kind,'endgame-observed');
+  assert.equal(after.tone,'plain');
+  assert.match(after.battle[0].text,/5 distinct units/);
 });
 
 test('repeat raids can explain a late reinforcement gap with prior opposing pressure',()=>{

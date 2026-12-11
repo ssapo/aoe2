@@ -146,7 +146,16 @@
   }
   return rows;
  }
- function pressureReview(a,other,dur,want){
+ function observedEnding(battle,title=T('verdict.even'),context=''){
+  const summary=[context,T('verdict.pendingEvidence')].filter(Boolean).join(' ');
+  return {kind:'endgame-observed',tone:'plain',title,short:title,text:title,summary,battle};
+ }
+ function pressureObservation(attacker,winner,ending,battle){
+  const resigned=winner&&attacker!==winner&&ending?.side===attacker&&Number.isFinite(ending.resign_seconds);
+  const title=resigned?T(attacker==='mine'?'verdict.pressureThenResignMine':'verdict.pressureThenResignTheirs'):undefined;
+  return observedEnding(battle,title);
+ }
+ function pressureReview(a,other,dur,winner){
   const p=endgame()?.pressure(a,other,dur);
   if(!p){
    const raid=a.battle_evidence?.home_pressure;
@@ -154,8 +163,9 @@
    const own=raid.side==='mine', title=T(own?'verdict.endgameRaidMine':'verdict.endgameRaidTheirs');
    const text=T(own?'verdict.endgameRaidTargetsMine':'verdict.endgameRaidTargetsTheirs',
     {start:mmss(raid.first_seconds),end:mmss(raid.last_seconds),count:raid.count});
-   return {kind:'endgame-home',tone:'plain',title,short:title,text:title,
-    battle:[{text},...endingRows(a.replay_end)]};
+   const battle=[{text},...endingRows(a.replay_end)];
+   if(raid.side!==winner)return pressureObservation(raid.side,winner,a.replay_end,battle);
+   return {kind:'endgame-home',tone:'plain',title,short:title,text:title,battle};
   }
   const side=p.attacker==='mine'?'Mine':'Theirs';
   const name=site=>T('verdict.target.'+site.label);
@@ -172,13 +182,13 @@
    rows.push({seconds:p.earlier.last,text:T('verdict.endgameTargetAgain'+side,{building:name(p.earlier)})});
   }
   rows.push(...endingRows(p.ending));
+  rows.sort((a,b)=>a.seconds-b.seconds);
+  if(p.both)return observedEnding(rows,undefined,T('verdict.endgameBoth'));
+  if(p.attacker!==winner)return pressureObservation(p.attacker,winner,p.ending,rows);
   const key={rebuild:'Rebuild',breach:'Breach',economy:'Economy'}[p.kind];
   const title=T('verdict.endgame'+key+side);
-  const worse=p.attacker==='theirs';
-  const tone=!p.both&&want===worse?(worse?'bad':'good'):'plain';
-  return {kind:'endgame-pressure',tone,title,short:title,text:title,
-   summary:T(p.both?'verdict.endgameBoth':'verdict.endgameBasis'),
-   battle:rows.sort((a,b)=>a.seconds-b.seconds)};
+  return {kind:'endgame-pressure',tone:winner==='mine'?'good':'bad',title,short:title,text:title,
+   summary:T('verdict.endgameBasis'),battle:rows};
  }
 
  function undecided(a,other,dur,label){
@@ -221,7 +231,7 @@
   return {tone:side==='mine'?'good':'bad',kind:'villager-raids',short,text:short,label};
  }
 
- function battleReview(a,mine,theirs){
+ function battleReview(a,mine,theirs,winner){
   const {conversion:transfer,withdrawal}=a.battle_evidence||{};
   if(!transfer&&!withdrawal)return null;
   const phase=[];
@@ -246,16 +256,21 @@
    phase.push({seconds:withdrawal.delete_seconds,
     text:T(home?'verdict.battleDeleteMine':'verdict.battleDeleteTheirs',{count:withdrawal.count})});
    phase.push({seconds:withdrawal.resign_seconds,text:T(home?'verdict.battleResignMine':'verdict.battleResignTheirs')});
+  }else{
+   phase.push(...endingRows(a.replay_end));
   }
-  const mineBenefits=transfer?transfer.side==='mine':withdrawal.side==='theirs';
-  const title=T(transfer?(mineBenefits?'verdict.battleTitleMine':'verdict.battleTitleTheirs'):'verdict.battleTitleWithdrawal',
+  phase.sort((a,b)=>(a.seconds??-1)-(b.seconds??-1));
+  const winnerConverted=transfer?.side===winner;
+  const loserWithdrew=withdrawal?.side===(winner==='mine'?'theirs':winner==='theirs'?'mine':null);
+  if(!winnerConverted&&!loserWithdrew)return observedEnding(phase);
+  const mineBenefits=winner==='mine';
+  const title=T(winnerConverted?(mineBenefits?'verdict.battleTitleMine':'verdict.battleTitleTheirs'):'verdict.battleTitleWithdrawal',
    {count:transfer?.count});
-  const short=transfer?T(mineBenefits?'verdict.battleShortMine':'verdict.battleShortTheirs',{count:transfer.count}):title;
-  const pressureBroke=transfer&&withdrawal&&transfer.side!==withdrawal.side&&
+  const short=winnerConverted?T(mineBenefits?'verdict.battleShortMine':'verdict.battleShortTheirs',{count:transfer.count}):title;
+  const pressureBroke=winnerConverted&&loserWithdrew&&
    withdrawal.delete_seconds>=transfer.last_seconds&&withdrawal.delete_seconds-transfer.last_seconds<=90;
   const summary=pressureBroke?T(mineBenefits?'verdict.battleDefenseMine':'verdict.battleDefenseTheirs'):'';
-  return {tone:mineBenefits?'good':'bad',kind:'battle-evidence',title,short,text:title,
-   summary,battle:phase.sort((a,b)=>(a.seconds??-1)-(b.seconds??-1))};
+  return {tone:mineBenefits?'good':'bad',kind:'battle-evidence',title,short,text:title,summary,battle:phase};
  }
 
  // {tone: 'good' | 'bad' | 'plain', kind, short, text, label}; language: 'ko' | 'en' (default: the page's)
@@ -270,13 +285,15 @@
   const other=a.opponents?.length===1?a.opponents[0]:null,dur=Number(a.duration_game_seconds);
   if(!other)return reason(T('verdict.no1v1'));
   if(!(dur>0))return reason(T('verdict.noLength'));
-  const battle=battleReview(a,a.metrics,other.metrics);
+  const want=match.result==='loss'?true:match.result==='win'?false:null;
+  const winner=want===null?null:want?'theirs':'mine';
+  const battle=battleReview(a,a.metrics,other.metrics,winner);
   if(battle)return {...battle,label};
-  const all=signals(a,other,dur),want=match.result==='loss'?true:match.result==='win'?false:null;
+  const all=signals(a,other,dur);
   const pick=all.find(s=>s.worse!==null&&(want===null||s.worse===want));
   const raid=pick?.kind!=='castle-delay'&&raidVerdict(match,raidEvidence(match),label);
   if(raid)return raid;
-  const pressure=pick?.kind!=='castle-delay'&&pressureReview(a,other,dur,want);
+  const pressure=pick?.kind!=='castle-delay'&&pressureReview(a,other,dur,winner);
   if(pressure)return {...pressure,label};
   if(pick)return {tone:pick.worse?'bad':'good',kind:pick.kind,short:pick.short,text:pick.text,label,evidence:pick.evidence};
   const opposite=all.find(s=>s.worse!==null);

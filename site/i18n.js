@@ -694,6 +694,8 @@
   'verdict.endgameBuildMine':['상대가 새 {building} 건설을 지시했어요.','The opponent ordered a new {building}.'],
   'verdict.endgameBuildTheirs':['내가 새 {building} 건설을 지시했어요.','You ordered a new {building}.'],
   'verdict.endgameBasis':['리플의 건설 위치와 그 위치를 향한 명령을 대조했어요.','This finding links recorded building locations to orders aimed at those positions.'],
+  'verdict.pressureThenResignMine':['내가 막판에 견제한 뒤 항복','You applied late pressure and then resigned'],
+  'verdict.pressureThenResignTheirs':['상대가 막판에 견제한 뒤 항복','The opponent applied late pressure and then resigned'],
   'verdict.endgameRaidMine':['막판 상대 본진 유닛 압박','Late pressure near the opponent’s starting base'],
   'verdict.endgameRaidTheirs':['막판 내 본진 유닛이 압박받음','Late pressure near your starting base'],
   'verdict.endgameRaidTargetsMine':['{start}~{end}에 상대 본진 근처에서 상대가 이동시킨 유닛 {count}기를 내가 직접 겨냥했어요.','Between {start} and {end}, you targeted {count} distinct units the opponent had moved around their starting base.'],
