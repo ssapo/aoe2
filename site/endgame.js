@@ -81,8 +81,8 @@
   }
   candidates.sort((a,b)=>b.rank-a.rank||b.latest-a.latest);
   const best=candidates[0];
-  const compared=best&&candidates[1]?.rank===best.rank;
-  const result=best?{...best,both:compared,ending,end}:null;
+  const other=candidates[1];
+  const result=best?{...best,both:Boolean(other),other,ending,end}:null;
   cache.set(analysis,result);
   return result;
  }

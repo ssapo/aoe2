@@ -1,13 +1,10 @@
-/* APP-30: one line that says what most set this match apart ("경기 한 줄 결론"), shown on top of the review
-   and, short, on every match in the list (APP-31). It only reads recorded commands and arrivals: production
-   commands per age (counted like the 병력 비교 box of civ-matchup.js: duplicates within 0.05 s dropped,
-   villagers/trade/fishing/transport/monks not army), age arrivals and the match length
-   (each signal's hit rate on the published matches: `node scripts/verdict_check.cjs`). Fights, losses and what was alive are not in a replay, so it names the biggest recorded
-   difference — never a cause it cannot see. Every match gets a line (a reason line when there is no data). */
+/* Match card shared by the list and review. A command difference is supporting evidence.
+   A turning-point candidate also needs a recorded response close to the losing side's concession.
+   signals() remains available for the offline comparison of single indicators. */
 (function(root){
  'use strict';
  const AGES=[2,3,4],AGE_KEY={2:'봉건',3:'성주',4:'왕정'};
- const NON_MIL=new Set(['Villager','Trade Cart','Trade Cog','Fishing Ship','Transport Ship','Monk','Missionary']);
+ const NON_MIL=new Set(['Villager','Trade Cart','Trade Cog','Fishing Ship','Transport Ship','Mule Cart','Monk','Missionary']);
  // the same thresholds as civ-matchup.js GAP (APP-19)
  const GAP={few:2,many:5,ratio:0.25,small:10,minSpan:120};
  // APP-33: a difference counts only while it is near enough to the end; long matches look at their last 15 minutes
@@ -136,141 +133,72 @@
   return out.sort((x,y)=>y.weight-x.weight);
  }
  const RESULT={win:'result.win',loss:'result.loss'};
- function endingRows(ending){
-  const rows=[];
-  if(ending?.gg_seconds!=null){
-   rows.push({seconds:ending.gg_seconds,text:T(ending.side==='mine'?'verdict.endgameGgMine':'verdict.endgameGgTheirs')});
-  }
-  if(ending?.resign_seconds!=null){
-   rows.push({seconds:ending.resign_seconds,text:T(ending.side==='mine'?'verdict.battleResignMine':'verdict.battleResignTheirs')});
-  }
-  return rows;
+ function endRow(ending,duration){
+  if(!Number.isFinite(ending?.resign_seconds)||!['mine','theirs'].includes(ending.side))
+   return {seconds:duration,text:T('verdict.finished')};
+  return {seconds:ending.resign_seconds,text:T(ending.side==='mine'?'verdict.battleResignMine':'verdict.battleResignTheirs')};
  }
- function observedEnding(battle,title=T('verdict.even'),context=''){
-  const summary=[context,T('verdict.pendingEvidence')].filter(Boolean).join(' ');
-  return {kind:'endgame-observed',tone:'plain',title,short:title,text:title,summary,battle};
+ function card(kind,title,battle,summary='',tone='plain'){
+  return {kind,tone,title,short:title,text:title,summary,battle};
  }
- function pressureObservation(attacker,winner,ending,battle){
-  const resigned=winner&&attacker!==winner&&ending?.side===attacker&&Number.isFinite(ending.resign_seconds);
-  const title=resigned?T(attacker==='mine'?'verdict.pressureThenResignMine':'verdict.pressureThenResignTheirs'):undefined;
-  return observedEnding(battle,title);
+ function production(a,other,end){
+  const window=[Math.max(0,end-300),end];
+  const sides=[a.metrics,other?.metrics];
+  // A missing timeline or an unclassified/unknown quantity cannot provide a zero.
+  if(sides.some(s=>!Array.isArray(s?.full_timeline)||s.full_timeline.some(e=>
+   ['QUEUE','TRAIN'].includes(e.kind)&&e.seconds>=window[0]&&e.seconds<end&&
+   !NON_MIL.has(e.label)&&(!e.label||/^Unit (?:\d+|\?)$/.test(e.label)||!Number.isFinite(e.amount)))))return null;
+  const [mine,theirs]=sides.map(s=>army(queue(s),window));
+  return {mine,theirs,text:T('verdict.productionWindow',{from:mmss(window[0]),to:mmss(end),mine,theirs})};
  }
- function pressureReview(a,other,dur,winner){
-  const p=endgame()?.pressure(a,other,dur);
-  if(!p){
-   const raid=a.battle_evidence?.home_pressure;
-   if(!raid)return null;
-   const own=raid.side==='mine', title=T(own?'verdict.endgameRaidMine':'verdict.endgameRaidTheirs');
-   const text=T(own?'verdict.endgameRaidTargetsMine':'verdict.endgameRaidTargetsTheirs',
-    {start:mmss(raid.first_seconds),end:mmss(raid.last_seconds),count:raid.count});
-   const battle=[{text},...endingRows(a.replay_end)];
-   if(raid.side!==winner)return pressureObservation(raid.side,winner,a.replay_end,battle);
-   return {kind:'endgame-home',tone:'plain',title,short:title,text:title,battle};
-  }
-  const side=p.attacker==='mine'?'Mine':'Theirs';
-  const name=site=>T('verdict.target.'+site.label);
-  const rows=[{seconds:p.earlier.first,text:T('verdict.endgameTarget'+side,{building:name(p.earlier)})}];
-  if(p.rebuild){
-   rows.push({seconds:p.rebuild.built,text:T('verdict.endgameBuild'+side,{building:name(p.rebuild)})});
-   rows.push({seconds:p.rebuild.first,text:T('verdict.endgameTarget'+side,{building:name(p.rebuild)})});
-  }
-  if(p.inside){
-   const same=p.inside.label===p.earlier.label;
-   rows.push({seconds:p.inside.first,text:T((same?'verdict.endgameOtherTarget':'verdict.endgameTarget')+side,{building:name(p.inside)})});
-  }
-  if(!p.rebuild&&!p.inside&&p.earlier.last-p.earlier.first>=5){
-   rows.push({seconds:p.earlier.last,text:T('verdict.endgameTargetAgain'+side,{building:name(p.earlier)})});
-  }
-  rows.push(...endingRows(p.ending));
-  rows.sort((a,b)=>a.seconds-b.seconds);
-  if(p.both)return observedEnding(rows,undefined,T('verdict.endgameBoth'));
-  if(p.attacker!==winner)return pressureObservation(p.attacker,winner,p.ending,rows);
-  const key={rebuild:'Rebuild',breach:'Breach',economy:'Economy'}[p.kind];
-  const title=T('verdict.endgame'+key+side);
-  return {kind:'endgame-pressure',tone:winner==='mine'?'good':'bad',title,short:title,text:title,
-   summary:T('verdict.endgameBasis'),battle:rows};
- }
-
- function undecided(a,other,dur,label){
-  const long=dur>=LONG;
-  const window=[Math.max(0,dur-180),dur];
-  const aCount=army(queue(a.metrics),window),bCount=army(queue(other.metrics),window);
-  const observed=aCount+bCount>0?T('verdict.endgameOrders',{a:aCount,b:bCount}):'';
-  const text=[T('verdict.pendingEvidence'),observed].filter(Boolean).join(' ');
-  return {tone:'plain',kind:long?'long':'even',short:T(long?'verdict.long':'verdict.even',{n:Math.round(dur/60)}),text,label};
- }
-
  function raidEvidence(match){
   const a=match?.analysis, raids=a?.villager_raids;
   if(!a)return {state:match?.analysis_status==='pending'?'pending':'unavailable'};
   if(!Object.hasOwn(a,'villager_raids'))return {state:'older'};
   if(!Array.isArray(raids))return {state:'unsupported'};
   if(!raids.length)return {state:'clear'};
+  const end=a.replay_end?.gg_seconds??a.replay_end?.resign_seconds??a.duration_game_seconds;
+  const recent=end-Math.min(1200,end/3);
+  const late=raid=>raid.episodes.at(-1).last_seconds>=recent;
   const choices=['mine','theirs'].flatMap(side=>{
-   const matches=raids.filter(raid=>raid.side===side);
+   const matches=raids.filter(raid=>raid?.side===side&&raid.episodes?.length);
    const paired=raid=>raid.episodes.some(e=>e.other_side_pressure);
-   matches.sort((a,b)=>Number(paired(b))-Number(paired(a))||b.targets-a.targets);
+   matches.sort((a,b)=>Number(late(b))-Number(late(a))||Number(paired(b))-Number(paired(a))||b.targets-a.targets);
    return matches.length?[{...matches[0],sites:matches.length}]:[];
   });
-  const end=a.replay_end?.gg_seconds??a.replay_end?.resign_seconds??a.duration_game_seconds;
-  const window=[Math.max(0,end-300),end];
-  const mine=army(queue(a.metrics),window),theirs=army(queue(a.opponents?.[0]?.metrics),window);
-  return {state:'found',choices,end,mine,theirs};
+  const counts=production(a,a.opponents?.[0],end);
+  return {state:'found',choices,end,recent:choices.some(late),counts,mine:counts?.mine??null,theirs:counts?.theirs??null};
  }
 
- function raidVerdict(match,raid,label){
-  if(raid.state!=='found'||!['win','loss'].includes(match.result))return null;
-  const side=match.result==='win'?'mine':'theirs';
-  const area=raid.choices.find(x=>x.side===side);
-  if(!area)return null;
-  const last=area.episodes.at(-1).last_seconds;
-  const prior=area.episodes.some(e=>e.other_side_pressure&&e.first_seconds<raid.end-300);
-  const [strong,weak]=side==='mine'?[raid.mine,raid.theirs]:[raid.theirs,raid.mine];
-  if(!prior||raid.end-last>1200||strong<15||strong<weak*1.5)return null;
-  const short=T(side==='mine'?'verdict.raidLeadMine':'verdict.raidLeadTheirs');
-  return {tone:side==='mine'?'good':'bad',kind:'villager-raids',short,text:short,label};
+ function raidRow(raid){
+  const times=raid.episodes.map(e=>mmss(e.first_seconds));
+  const shown=times.length<=3?times.join(' · '):[times[0],'…',times.at(-1)].join(' ');
+  return {text:T(raid.side==='mine'?'verdict.raidSampleMine':'verdict.raidSampleTheirs',
+   {times:shown,count:raid.targets,rounds:times.length})};
  }
 
- function battleReview(a,mine,theirs,winner){
-  const {conversion:transfer,withdrawal}=a.battle_evidence||{};
-  if(!transfer&&!withdrawal)return null;
-  const phase=[];
-  if(transfer){
-   const home=transfer.side==='mine';
-   const ownAge=reachOf(mine,3),opponentAge=reachOf(theirs,3);
-   if(ownAge!=null&&opponentAge!=null&&Math.abs(ownAge-opponentAge)>=60&&
-      Math.max(ownAge,opponentAge)<=transfer.first_seconds){
-    phase.push({text:T('verdict.battleAges',{mine:mmss(ownAge),theirs:mmss(opponentAge)})});
-   }
-   if(Number.isFinite(transfer.workshop_seconds)){
-    phase.push({seconds:transfer.workshop_seconds,text:T(home?'verdict.battleWorkshopTheirs':'verdict.battleWorkshopMine')});
-   }
-   phase.push({seconds:transfer.first_seconds,
-    text:T(home?'verdict.battleTransferMine':'verdict.battleTransferTheirs',{count:transfer.first_count})});
-   if(transfer.last_seconds>transfer.first_seconds){
-    phase.push({seconds:transfer.last_seconds,text:T('verdict.battleTransferTotal',{count:transfer.count})});
-   }
-  }
-  if(withdrawal){
-   const home=withdrawal.side==='mine';
-   phase.push({seconds:withdrawal.delete_seconds,
-    text:T(home?'verdict.battleDeleteMine':'verdict.battleDeleteTheirs',{count:withdrawal.count})});
-   phase.push({seconds:withdrawal.resign_seconds,text:T(home?'verdict.battleResignMine':'verdict.battleResignTheirs')});
-  }else{
-   phase.push(...endingRows(a.replay_end));
-  }
-  phase.sort((a,b)=>(a.seconds??-1)-(b.seconds??-1));
-  const winnerConverted=transfer?.side===winner;
-  const loserWithdrew=withdrawal?.side===(winner==='mine'?'theirs':winner==='theirs'?'mine':null);
-  if(!winnerConverted&&!loserWithdrew)return observedEnding(phase);
-  const mineBenefits=winner==='mine';
-  const title=T(winnerConverted?(mineBenefits?'verdict.battleTitleMine':'verdict.battleTitleTheirs'):'verdict.battleTitleWithdrawal',
-   {count:transfer?.count});
-  const short=winnerConverted?T(mineBenefits?'verdict.battleShortMine':'verdict.battleShortTheirs',{count:transfer.count}):title;
-  const pressureBroke=winnerConverted&&loserWithdrew&&
-   withdrawal.delete_seconds>=transfer.last_seconds&&withdrawal.delete_seconds-transfer.last_seconds<=90;
-  const summary=pressureBroke?T(mineBenefits?'verdict.battleDefenseMine':'verdict.battleDefenseTheirs'):'';
-  return {tone:mineBenefits?'good':'bad',kind:'battle-evidence',title,short,text:title,summary,battle:phase};
+ function pressureRows(p){
+  const side=p.attacker==='mine'?'Mine':'Theirs';
+  const target=site=>({seconds:site.first,text:T('verdict.endgameTarget'+side,{building:T('verdict.target.'+site.label)})});
+  const rows=[target(p.earlier)];
+  if(p.rebuild)rows.push({seconds:p.rebuild.built,text:T('verdict.endgameBuild'+side,{building:T('verdict.target.'+p.rebuild.label)})},target(p.rebuild));
+  else if(p.inside)rows.push(target(p.inside));
+  return rows.sort((a,b)=>a.seconds-b.seconds);
+ }
+
+ function battleCard(a,winner,ending){
+  const {conversion:c,withdrawal:w}=a.battle_evidence||{};
+  if(!c&&!w)return null;
+  const rows=[];
+  if(c)rows.push({seconds:c.last_seconds,text:T(c.side==='mine'?'verdict.transferObservedMine':'verdict.transferObservedTheirs',{count:c.count})});
+  if(w)rows.push({seconds:w.delete_seconds,text:T(w.side==='mine'?'verdict.battleDeleteMine':'verdict.battleDeleteTheirs',{count:w.count})});
+  rows.sort((a,b)=>a.seconds-b.seconds);
+  rows.push(ending);
+  const paired=winner&&c?.side===winner&&w&&w.side!==winner&&a.replay_end?.side===w.side&&
+   w.delete_seconds>=c.last_seconds&&w.delete_seconds-c.last_seconds<=90&&
+   ending.seconds>=w.delete_seconds&&ending.seconds-w.delete_seconds<=90;
+  return paired?card('battle-evidence',T('verdict.conversionWithdrawal'),rows,'',winner==='mine'?'good':'bad'):
+   card('endgame-observed',T('verdict.even'),rows);
  }
 
  // {tone: 'good' | 'bad' | 'plain', kind, short, text, label}; language: 'ko' | 'en' (default: the page's)
@@ -285,24 +213,54 @@
   const other=a.opponents?.length===1?a.opponents[0]:null,dur=Number(a.duration_game_seconds);
   if(!other)return reason(T('verdict.no1v1'));
   if(!(dur>0))return reason(T('verdict.noLength'));
-  const want=match.result==='loss'?true:match.result==='win'?false:null;
-  const winner=want===null?null:want?'theirs':'mine';
-  const battle=battleReview(a,a.metrics,other.metrics,winner);
-  if(battle)return {...battle,label};
-  const all=signals(a,other,dur);
-  const pick=all.find(s=>s.worse!==null&&(want===null||s.worse===want));
-  const raid=pick?.kind!=='castle-delay'&&raidVerdict(match,raidEvidence(match),label);
-  if(raid)return raid;
-  const pressure=pick?.kind!=='castle-delay'&&pressureReview(a,other,dur,winner);
-  if(pressure)return {...pressure,label};
-  if(pick)return {tone:pick.worse?'bad':'good',kind:pick.kind,short:pick.short,text:pick.text,label,evidence:pick.evidence};
-  const opposite=all.find(s=>s.worse!==null);
-  if(opposite){
-   const tail=T(match.result==='loss'?'verdict.stillLost':'verdict.stillWon');
-   return {tone:'plain',kind:opposite.kind,short:T('verdict.despite',{short:opposite.short,result}),text:`${opposite.text}. ${tail}`,label};
+  const winner={win:'mine',loss:'theirs'}[match.result];
+  const end=a.replay_end?.gg_seconds??a.replay_end?.resign_seconds??dur;
+  const ending=endRow(a.replay_end,dur);
+  const battle=battleCard(a,winner,ending);
+  if(battle?.kind==='battle-evidence')return {...battle,label};
+  const p=endgame()?.pressure(a,other,dur);
+  // On newer reports the order at the new foundation has an object target. Require a
+  // second recorded event from the defender and their own timely concession.
+  if(p?.rebuild&&!p.both&&p.attacker===winner&&a.map_view?.order_targets_recorded&&
+     a.replay_end?.side===p.rebuild.side&&ending.seconds>=p.rebuild.first&&ending.seconds-p.rebuild.last<=90){
+   const rows=pressureRows(p);
+   return {...card('endgame-pressure',T('verdict.newSiteConcession'),[rows[1],rows[2],ending]),label};
   }
-  if(dur<600)return {tone:'plain',kind:'short',short:T('verdict.shortGame',{n:Math.max(1,Math.round(dur/60))}),text:T('verdict.shortGameText',{t:mmss(dur)}),label};
-  return undecided(a,other,dur,label);
+  const raid=raidEvidence(match);
+  const counts=raid.state==='found'?raid.counts:production(a,other,end);
+  if(raid.recent){
+   const rows=raid.choices.map(raidRow);
+   const until=a.engine_income?.verified_until_seconds;
+   const covered=Number.isFinite(until)&&until>0&&until<end;
+   const tenths=Math.round(until*10)%10;
+   const summary=covered?T('verdict.raidCoverage',{time:mmss(until)+(tenths?'.'+tenths:'')}):'';
+   // Show both attackers, including counter-raids, without inferring casualties or a cause.
+   if(counts&&Math.max(counts.mine,counts.theirs)>=15)rows.push({text:counts.text});
+   if(rows.length<3)rows.push(ending);
+   return {...card('villager-raids',T('verdict.raidUnconfirmed'),rows,summary),label};
+  }
+  if(battle)return {...battle,label};
+  if(p){
+   const rows=pressureRows(p);
+   const evidence=p.both?[rows[0],pressureRows(p.other)[0]].sort((a,b)=>a.seconds-b.seconds):rows.slice(-2);
+   return {...card('endgame-observed',T('verdict.even'),[...evidence,ending]),label};
+  }
+  const home=a.battle_evidence?.home_pressure;
+  if(home){
+   const text=T(home.side==='mine'?'verdict.endgameRaidTargetsMine':'verdict.endgameRaidTargetsTheirs',
+    {start:mmss(home.first_seconds),end:mmss(home.last_seconds),count:home.count});
+   return {...card('endgame-observed',T('verdict.even'),[{text},ending]),label};
+  }
+  if(a.castle_pressure?.length){
+   const reach={mine:{},theirs:{}};
+   for(const age of AGES){reach.mine[age]=reachOf(a.metrics,age);reach.theirs[age]=reachOf(other.metrics,age);}
+   const castle=castleDelay(a.castle_pressure,reach,a.metrics,other.metrics,dur)[0];
+   if(castle)return {kind:'castle-observed',tone:'plain',title:T('verdict.even'),short:T('verdict.even'),text:castle.text,evidence:castle.evidence,label};
+  }
+  const rows=[];
+  if(counts)rows.push({text:counts.text});
+  rows.push(ending);
+  return {...card('unconfirmed',T('verdict.even'),rows),label};
  }
  // the list line's other two parts: my Feudal arrival and how far the engine matched this match
  function feudal(match,language){

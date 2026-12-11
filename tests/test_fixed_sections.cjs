@@ -120,7 +120,7 @@ test('castle verdict displays each piece of evidence with its own seek time',asy
   if(!m?.analysis?.castle_pressure?.length)return; // the published report can rotate this match out
   const html=ctx.__app.workspaceHtml(m);
   const card=html.match(/data-section="verdict"[\s\S]*?<\/section>/)?.[0]||'';
-  assert.match(card,/중앙 성 공략 지연/);
+  assert.match(card,/<h3 id="verdict-heading">결정 장면 미확인<\/h3>/);
   assert.match(card,/내 왕정 도달[\s\S]*23:22[\s\S]*15분 6초 선행/);
   assert.match(card,/같은 성 공략[\s\S]*data-moment-seek="1652"[^>]*>27:32<\/button>[\s\S]*data-moment-seek="2130"[^>]*>35:30<\/button>/);
   assert.match(card,/지시 간격 <b class="verdict-span">7분 58초<\/b>/);

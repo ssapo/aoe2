@@ -543,9 +543,8 @@
   }
   function raidDetails(m){
     const info=window.SSAPOVerdict.raidEvidence(m);
-    const heading=`<h4>${t('verdict.raidsLabel')}</h4>`;
     if(info.state!=='found'){
-      return `<div class="verdict-raids">${heading}<p>${t('verdict.raidsStatus.'+info.state)}</p></div>`;
+      return `<div class="verdict-raids"><p>${t('verdict.raidsStatus.'+info.state)}</p></div>`;
     }
     const clock=seconds=>fmtTime(Math.floor(seconds));
     const rows=info.choices.map(raid=>{
@@ -562,8 +561,8 @@
       }))}</p>`:'';
       return `<li>${esc(evidence)}${tail}<p class="verdict-raid-times">${esc(shown)}</p>${front}</li>`;
     }).join('');
-    const production=info.mine+info.theirs>0?`<p>${esc(t('verdict.raidsProduction',{mine:info.mine,theirs:info.theirs}))}</p>`:'';
-    return `<div class="verdict-raids">${heading}<ul>${rows}</ul>${production}</div>`;
+    const production=info.mine!=null&&info.theirs!=null&&info.mine+info.theirs>0?`<p>${esc(info.counts.text)}</p>`:'';
+    return `<div class="verdict-raids"><ul>${rows}</ul>${production}</div>`;
   }
   // The match verdict stays first in every review. Timed evidence gets a separate row for each event.
   function verdictCard(m){
@@ -575,7 +574,7 @@
       `${v.text!==v.short?`<p class="verdict-summary">${esc(v.text)}</p>`:''}${v.kind!=='none'?`<small>${t('verdict.note')}</small>`:''}`;
     return `<section class="verdict-card verdict-${v.tone}" data-section="verdict" aria-labelledby="verdict-heading">
       <div class="verdict-meta"><span class="verdict-label">${t('verdict.cardLabel')}</span><span class="verdict-outcome verdict-outcome-${outcome}">${t('result.'+outcome)}</span></div>
-      <h3 id="verdict-heading">${esc(headline)}</h3>${details}${raidDetails(m)}
+      <h3 id="verdict-heading">${esc(headline)}</h3>${details}<details><summary>${t('verdict.raidsLabel')}</summary>${raidDetails(m)}</details>
     </section>`;
   }
   function openSettings() {
