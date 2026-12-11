@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 MAX_DOWNLOAD = 64 * 1024 * 1024
 MAX_REPLAY = 256 * 1024 * 1024
 AGE_IDS = {101: '봉건', 102: '성주', 103: '왕정'}
-ANALYSIS_REVISION = 48
+ANALYSIS_REVISION = 49
 
 # Progress of one run for the collect button (APP-28): stage id -> the line the site shows.
 PROGRESS_STAGES = {
@@ -423,8 +423,9 @@ def analyze_replay(raw, own_id):
                   'metrics': dict(command_metrics(match, p), **detailed_metrics(match, p),
                                   food_evidence=food.get(p.number), berry_switches=berry.get(p.number))}
                  for p in match.players if p.number != own.number and p not in (own.team or [])]
-    from battle_evidence import battle_evidence
-    battle = battle_evidence(map_view, match, own, own_metrics, opponents[0]['metrics']) if len(opponents) == 1 else None
+    from battle_evidence import battle_evidence, replay_end
+    ending = replay_end(match, own) if len(match.players) == 2 else None
+    battle = battle_evidence(map_view, match, own, own_metrics, opponents[0]['metrics'], ending) if len(opponents) == 1 else None
     try:
         from state_curve import state_curve
         curve = state_curve(decoded, match, own)
@@ -477,8 +478,10 @@ def analyze_replay(raw, own_id):
     from castle_pressure import castle_pressure
     pressure = castle_pressure(map_view, own_metrics, opponents[0]['metrics']) if len(opponents) == 1 else []
     if map_view is not None:
+        map_view['order_targets_recorded'] = True
         for event in map_view['command_activity']:
-            event.pop('target_id', None)
+            if event.pop('target_id', None) is None and event['kind'] == 'ORDER':
+                event['ground_order'] = True
     # Units that really came out, per kind (the production tab): the engine's object lists, verified span only.
     units_made = None
     if lines and len(opponents) == 1:
@@ -495,6 +498,7 @@ def analyze_replay(raw, own_id):
         'units_made': units_made,
         'castle_pressure': pressure,
         'battle_evidence': battle,
+        'replay_end': ending,
         'parser': 'mgz', 'analysis_revision': ANALYSIS_REVISION, 'duration_game_seconds': seconds(match.duration + match.restored_at),
         'civilization': own.civilization, 'random_civ': randoms.get(own.profile_id), 'map': match.map.name, 'map_view': map_view,
         'metrics': own_metrics, 'opponents': opponents, 'state_curve': curve, 'housing': housed, 'engine_income': earned, **({'engine_missing': True} if engine_missing else {}), **({'engine_ran': True} if engine_ran else {}), 'game_build': getattr(match, 'build_version', None),

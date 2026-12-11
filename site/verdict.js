@@ -14,6 +14,7 @@
  const HORIZON=1200,LONG=2400,LATE=900;
  // APP-34: texts come from i18n.js; of()/feudal()/engine() take an optional language ('ko' | 'en')
  const I18N=()=>root.SSAPOI18n||(typeof module==='object'&&typeof require==='function'?require('./i18n.js'):null);
+ const endgame=()=>root.SSAPOEndgame||(typeof module==='object'&&typeof require==='function'?require('./endgame.js'):null);
  let LANG=null;
  const T=(key,params)=>{const i=I18N();return i?i.t(key,params,LANG||undefined):key;};
  const AGE=a=>{const i=I18N();return i?i.age(AGE_KEY[a],LANG||undefined):AGE_KEY[a];};
@@ -135,6 +136,60 @@
   return out.sort((x,y)=>y.weight-x.weight);
  }
  const RESULT={win:'result.win',loss:'result.loss'};
+ function endingRows(ending){
+  const rows=[];
+  if(ending?.gg_seconds!=null){
+   rows.push({seconds:ending.gg_seconds,text:T(ending.side==='mine'?'verdict.endgameGgMine':'verdict.endgameGgTheirs')});
+  }
+  if(ending?.resign_seconds!=null){
+   rows.push({seconds:ending.resign_seconds,text:T(ending.side==='mine'?'verdict.battleResignMine':'verdict.battleResignTheirs')});
+  }
+  return rows;
+ }
+ function pressureReview(a,other,dur,want){
+  const p=endgame()?.pressure(a,other,dur);
+  if(!p){
+   const raid=a.battle_evidence?.home_pressure;
+   if(!raid)return null;
+   const own=raid.side==='mine', title=T(own?'verdict.endgameRaidMine':'verdict.endgameRaidTheirs');
+   const text=T(own?'verdict.endgameRaidTargetsMine':'verdict.endgameRaidTargetsTheirs',
+    {start:mmss(raid.first_seconds),end:mmss(raid.last_seconds),count:raid.count});
+   return {kind:'endgame-home',tone:'plain',title,short:title,text:title,
+    battle:[{text},...endingRows(a.replay_end)]};
+  }
+  const side=p.attacker==='mine'?'Mine':'Theirs';
+  const name=site=>T('verdict.target.'+site.label);
+  const rows=[{seconds:p.earlier.first,text:T('verdict.endgameTarget'+side,{building:name(p.earlier)})}];
+  if(p.rebuild){
+   rows.push({seconds:p.rebuild.built,text:T('verdict.endgameBuild'+side,{building:name(p.rebuild)})});
+   rows.push({seconds:p.rebuild.first,text:T('verdict.endgameTarget'+side,{building:name(p.rebuild)})});
+  }
+  if(p.inside){
+   const same=p.inside.label===p.earlier.label;
+   rows.push({seconds:p.inside.first,text:T((same?'verdict.endgameOtherTarget':'verdict.endgameTarget')+side,{building:name(p.inside)})});
+  }
+  if(!p.rebuild&&!p.inside&&p.earlier.last-p.earlier.first>=5){
+   rows.push({seconds:p.earlier.last,text:T('verdict.endgameTargetAgain'+side,{building:name(p.earlier)})});
+  }
+  rows.push(...endingRows(p.ending));
+  const key={rebuild:'Rebuild',breach:'Breach',economy:'Economy'}[p.kind];
+  const title=T('verdict.endgame'+key+side);
+  const worse=p.attacker==='theirs';
+  const tone=!p.both&&want===worse?(worse?'bad':'good'):'plain';
+  return {kind:'endgame-pressure',tone,title,short:title,text:title,
+   summary:T(p.both?'verdict.endgameBoth':'verdict.endgameBasis'),
+   battle:rows.sort((a,b)=>a.seconds-b.seconds)};
+ }
+
+ function undecided(a,other,dur,label){
+  const long=dur>=LONG;
+  const window=[Math.max(0,dur-180),dur];
+  const aCount=army(queue(a.metrics),window),bCount=army(queue(other.metrics),window);
+  const observed=aCount+bCount>0?T('verdict.endgameOrders',{a:aCount,b:bCount}):'';
+  const text=[T('verdict.pendingEvidence'),observed].filter(Boolean).join(' ');
+  return {tone:'plain',kind:long?'long':'even',short:T(long?'verdict.long':'verdict.even',{n:Math.round(dur/60)}),text,label};
+ }
+
  function battleReview(a,mine,theirs){
   const {conversion:transfer,withdrawal}=a.battle_evidence||{};
   if(!transfer&&!withdrawal)return null;
@@ -188,6 +243,8 @@
   if(battle)return {...battle,label};
   const all=signals(a,other,dur),want=match.result==='loss'?true:match.result==='win'?false:null;
   const pick=all.find(s=>s.worse!==null&&(want===null||s.worse===want));
+  const pressure=pick?.kind!=='castle-delay'&&pressureReview(a,other,dur,want);
+  if(pressure)return {...pressure,label};
   if(pick)return {tone:pick.worse?'bad':'good',kind:pick.kind,short:pick.short,text:pick.text,label,evidence:pick.evidence};
   const opposite=all.find(s=>s.worse!==null);
   if(opposite){
@@ -195,9 +252,7 @@
    return {tone:'plain',kind:opposite.kind,short:T('verdict.despite',{short:opposite.short,result}),text:`${opposite.text}. ${tail}`,label};
   }
   if(dur<600)return {tone:'plain',kind:'short',short:T('verdict.shortGame',{n:Math.max(1,Math.round(dur/60))}),text:T('verdict.shortGameText',{t:mmss(dur)}),label};
-  if(all[0])return {tone:'plain',kind:all[0].kind,short:all[0].short,text:all[0].text,label};
-  if(dur>=LONG)return {tone:'plain',kind:'long',short:T('verdict.long',{n:Math.round(dur/60)}),text:T('verdict.longText',{n:Math.round(dur/60)}),label};
-  return {tone:'plain',kind:'even',short:T('verdict.even'),text:T('verdict.evenText'),label};
+  return undecided(a,other,dur,label);
  }
  // the list line's other two parts: my Feudal arrival and how far the engine matched this match
  function feudal(match,language){

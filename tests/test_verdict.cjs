@@ -27,6 +27,36 @@ test('recorded battle evidence produces a localized verdict with the supporting 
   assert.notEqual(V.of(m,'ko').kind,'battle-evidence');
 });
 
+test('late pressure connects the targets before GG on both old and new reports',()=>{
+  const mine=side({},[]),theirs=side({},[
+    {seconds:1000,kind:'BUILD',label:'Castle',x:82,y:65},
+    {seconds:1260,kind:'BUILD',label:'Town Center',x:86,y:65},
+    {seconds:1290,kind:'BUILD',label:'Castle',x:90,y:65},
+  ]);
+  const m=match('win',mine,theirs,{dur:1360});
+  const order=(seconds,x)=>({kind:'ORDER',side:'mine',selected_count:2,seconds,x,y:65});
+  m.analysis.map_view={initial_buildings:[],command_activity:[
+    order(1240,82),order(1280,86),{...order(1295,90),ground_order:true},order(1338,90),
+  ]};
+  const old=V.of(m,'ko');
+  assert.equal(old.kind,'endgame-pressure');
+  assert.equal(old.battle.at(-1).seconds,1338);
+  const fresh={...m,analysis:{...m.analysis,replay_end:{side:'theirs',gg_seconds:1320,resign_seconds:1360}}};
+  const result=V.of(fresh,'ko');
+  assert.equal(result.kind,'endgame-pressure');
+  assert.deepEqual(result.battle.map(e=>e.seconds),[1240,1260,1280,1320,1360]);
+  assert.match(result.battle[2].text,/마을 회관/);
+  assert.match(V.of(fresh,'en').title,/new enemy position/);
+});
+
+test('mobile unit pressure is described as recorded targets and uncertain records name the limit',()=>{
+  const m=match('win',side({},[q(1720,'Knight',3)]),side({},[q(1720,'Camel Rider',3)]));
+  assert.match(V.of(m,'ko').text,/승부가 기운 장면.*나 3 · 상대 3/);
+  m.analysis.battle_evidence={home_pressure:{side:'mine',first_seconds:1750,last_seconds:1790,count:5}};
+  assert.equal(V.of(m,'en').kind,'endgame-home');
+  assert.match(V.of(m,'en').battle[0].text,/5 distinct units/);
+});
+
 test('a held castle and timed defensive research explain an early Imperial lead lost',()=>{
   const ours=side({왕정:1402.23},army(2600,20,'Hand Cannoneer'));
   const defense=[
@@ -64,7 +94,7 @@ test('the arrival gap counts only when big enough; villager counts never',()=>{
   const eco=V.of(match('loss',side({봉건:600},[]),side({봉건:590},[]),{v:[40,50]}));
   assert.equal(eco.kind,'even');
   const even=V.of(match('loss',side({봉건:600},[]),side({봉건:590},[]),{v:[45,50]}));
-  assert.equal(even.kind,'even');assert.equal(even.short,'큰 차이 없음');
+  assert.equal(even.kind,'even');assert.equal(even.short,'결정 장면 미확인');
 });
 test('ahead on the record but lost: says so instead of inventing a cause',()=>{
   const v=V.of(match('loss',side({봉건:500},[]),side({봉건:620},[])));
@@ -85,7 +115,7 @@ test('short matches, no analysis and the engine part',()=>{
 test('an early arrival gap does not explain a long match; its last 15 minutes do',()=>{
   const reach={봉건:600,성주:900,왕정:1660},late={봉건:600,성주:900,왕정:1940};
   const even=V.of(match('win',side(reach,army(1700,40)),side(late,army(1950,40)),{dur:7440,v:[45,60]}));
-  assert.equal(even.kind,'long');assert.equal(even.short,'124분 장기전 · 큰 차이 없음');
+  assert.equal(even.kind,'long');assert.equal(even.short,'124분 경기 · 결정 장면 미확인');
   const last=V.of(match('win',side(reach,[...army(1700,40),...army(6800,30,'Pikeman')]),side(late,[...army(1950,40),...army(6800,10,'Pikeman')]),{dur:7440}));
   assert.equal(last.kind,'late-army');assert.equal(last.short,'마지막 15분 병력 30:10');assert.equal(last.tone,'good');
   // the same gap 10 minutes before the end still counts
