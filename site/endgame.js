@@ -87,6 +87,23 @@
   return result;
  }
 
- const api={pressure};
+ // Only use the starting bases as anchors. A BUILD gives a location, not completion.
+ function forwardOrders(a,other,attacker,end){
+  const homes=(a.map_view?.initial_buildings||[]).filter(b=>b.label==='Town Center');
+  const own=homes.filter(b=>b.side===attacker);
+  const enemy=homes.filter(b=>sides.includes(b.side)&&b.side!==attacker);
+  if(own.length!==1||enemy.length!==1)return null;
+  const distance=(x,y)=>Math.hypot(x.x-y.x,x.y-y.y);
+  const [offense,defender]=attacker==='mine'?[a.metrics,other.metrics]:[other.metrics,a.metrics];
+  const nearby=e=>e.kind==='BUILD'&&['Castle','Krepost','Donjon','Watch Tower'].includes(e.label)&&
+   e.seconds>=end-300&&e.seconds<end&&distance(e,enemy[0])<=21;
+  const forward=offense?.full_timeline?.findLast(e=>nearby(e)&&distance(e,enemy[0])+8<distance(e,own[0]));
+  if(!forward)return null;
+  const response=defender?.full_timeline?.find(e=>nearby(e)&&e.seconds>forward.seconds&&
+   e.seconds-forward.seconds<=90&&distance(e,forward)<=12);
+  return {forward,response,home:enemy[0],distance:Math.round(distance(forward,enemy[0]))};
+ }
+
+ const api={pressure,forwardOrders};
  if(typeof module==='object'&&module.exports)module.exports=api;else root.SSAPOEndgame=api;
 })(typeof window==='undefined'?globalThis:window);

@@ -514,7 +514,7 @@
   // engine matched (site/verdict.js); a match without analysis says why instead
   function verdictLine(m){
     const V=window.SSAPOVerdict;if(!V)return '';
-    const v=V.of(m);
+    const v=V.of(m,I18N.lang(),label);
     return `<span class="match-verdict verdict-${v.tone}"><span>${esc(V.feudal(m))}</span><b>${esc(v.short)}</b><span>${esc(V.engine(m))}</span></span>`;
   }
   function verdictTime(seconds){
@@ -566,14 +566,16 @@
   }
   // The match verdict stays first in every review. Timed evidence gets a separate row for each event.
   function verdictCard(m){
-    const v=window.SSAPOVerdict?.of(m);if(!v)return '';
+    const v=window.SSAPOVerdict?.of(m,I18N.lang(),label);if(!v)return '';
     const outcome=m.result==='win'?'win':m.result==='loss'?'loss':'unknown';
+    const candidate=['battle-evidence','endgame-pressure','forward-response'].includes(v.kind);
+    const observation=candidate||v.kind==='none'?'':`<span class="verdict-label">${t('verdict.observedLabel')}</span>`;
     const headline=v.title||v.evidence?.title||v.short;
     const battle=v.battle?.map(row=>`<li>${Number.isFinite(row.seconds)?`<strong>${fmtTime(Math.round(row.seconds))}</strong> `:''}${esc(row.text)}</li>`).join('');
     const details=battle?`${v.summary?`<p class="verdict-summary">${esc(v.summary)}</p>`:''}<ul class="verdict-battle">${battle}</ul>`:v.evidence?castleVerdict(v.evidence):
       `${v.text!==v.short?`<p class="verdict-summary">${esc(v.text)}</p>`:''}${v.kind!=='none'?`<small>${t('verdict.note')}</small>`:''}`;
     return `<section class="verdict-card verdict-${v.tone}" data-section="verdict" aria-labelledby="verdict-heading">
-      <div class="verdict-meta"><span class="verdict-label">${t('verdict.cardLabel')}</span><span class="verdict-outcome verdict-outcome-${outcome}">${t('result.'+outcome)}</span></div>
+      <div class="verdict-meta"><span class="verdict-label">${t('verdict.cardLabel')}</span>${observation}<span class="verdict-outcome verdict-outcome-${outcome}">${t('result.'+outcome)}</span></div>
       <h3 id="verdict-heading">${esc(headline)}</h3>${details}<details><summary>${t('verdict.raidsLabel')}</summary>${raidDetails(m)}</details>
     </section>`;
   }

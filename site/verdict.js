@@ -141,15 +141,21 @@
  function card(kind,title,battle,summary='',tone='plain'){
   return {kind,tone,title,short:title,text:title,summary,battle};
  }
- function production(a,other,end){
-  const window=[Math.max(0,end-300),end];
+ function production(a,other,end,span=300){
+  const window=[Math.max(0,end-span),end];
   const sides=[a.metrics,other?.metrics];
   // A missing timeline or an unclassified/unknown quantity cannot provide a zero.
   if(sides.some(s=>!Array.isArray(s?.full_timeline)||s.full_timeline.some(e=>
    ['QUEUE','TRAIN'].includes(e.kind)&&e.seconds>=window[0]&&e.seconds<end&&
    !NON_MIL.has(e.label)&&(!e.label||/^Unit (?:\d+|\?)$/.test(e.label)||!Number.isFinite(e.amount)))))return null;
-  const [mine,theirs]=sides.map(s=>army(queue(s),window));
-  return {mine,theirs,text:T('verdict.productionWindow',{from:mmss(window[0]),to:mmss(end),mine,theirs})};
+  const orders=sides.map(s=>queue(s).filter(([t,name])=>t>=window[0]&&t<end&&!NON_MIL.has(name)));
+  const [mine,theirs]=orders.map(q=>q.reduce((sum,e)=>sum+e[2],0));
+  const top=orders.map(q=>{
+   const totals=new Map();
+   for(const [,name,n] of q)totals.set(name,(totals.get(name)||0)+n);
+   return [...totals].sort((x,y)=>y[1]-x[1])[0];
+  });
+  return {mine,theirs,top,text:T('verdict.productionWindow',{from:mmss(window[0]),to:mmss(end),mine,theirs})};
  }
  function raidEvidence(match){
   const a=match?.analysis, raids=a?.villager_raids;
@@ -183,6 +189,8 @@
   const rows=[target(p.earlier)];
   if(p.rebuild)rows.push({seconds:p.rebuild.built,text:T('verdict.endgameBuild'+side,{building:T('verdict.target.'+p.rebuild.label)})},target(p.rebuild));
   else if(p.inside)rows.push(target(p.inside));
+  else if(p.earlier.last>p.earlier.first)rows.push({seconds:p.earlier.last,
+   text:T('verdict.endgameTargetAgain'+side,{building:T('verdict.target.'+p.earlier.label)})});
   return rows.sort((a,b)=>a.seconds-b.seconds);
  }
 
@@ -197,16 +205,122 @@
   const paired=winner&&c?.side===winner&&w&&w.side!==winner&&a.replay_end?.side===w.side&&
    w.delete_seconds>=c.last_seconds&&w.delete_seconds-c.last_seconds<=90&&
    ending.seconds>=w.delete_seconds&&ending.seconds-w.delete_seconds<=90;
-  return paired?card('battle-evidence',T('verdict.conversionWithdrawal'),rows,'',winner==='mine'?'good':'bad'):
-   card('endgame-observed',T('verdict.even'),rows);
+  if(paired)return card('battle-evidence',T('verdict.conversionWithdrawal'),rows,'',winner==='mine'?'good':'bad');
+  const title=c&&c.side===winner?T(winner==='mine'?'verdict.battleShortMine':'verdict.battleShortTheirs',{count:c.count}):T('verdict.even');
+  return card('endgame-observed',title,rows);
+ }
+
+ function pressureTitle(p,winner){
+  if(p.both)return T('verdict.bothTargets');
+  if(p.attacker!==winner)return T('verdict.even');
+  const sites=[p.earlier,p.rebuild||p.inside].filter(Boolean).sort((a,b)=>a.first-b.first);
+  const targets=sites.map(site=>T('verdict.target.'+site.label));
+  const names=targets.length===1?targets[0]:targets[0]===targets[1]?T('verdict.twoSites',{site:targets[0]}):targets.join(' → ');
+  return T(winner==='mine'?'verdict.targetMine':'verdict.targetTheirs',{names});
+ }
+
+ function forwardRow(push,winner){
+  return {seconds:push.forward.seconds,text:T(winner==='mine'?'verdict.forwardMine':'verdict.forwardTheirs',
+   {building:T('verdict.target.'+push.forward.label),distance:push.distance})};
+ }
+
+ function raidCard(a,raid,winner,push,ending){
+  const {counts,choices,end}=raid;
+  const area=choices.find(r=>r.side===winner);
+  const rows=choices.map(raidRow);
+  const until=a.engine_income?.verified_until_seconds;
+  const tenths=Math.round(until*10)%10;
+  const summary=Number.isFinite(until)&&until>0&&until<end?
+   T('verdict.raidCoverage',{time:mmss(until)+(tenths?'.'+tenths:'')}):T('verdict.noKills');
+  // Link a forward foundation order only to subsequent targeting at this same starting TC.
+  const hit=push&&area?.site&&area.site[0]===push.home.x&&area.site[1]===push.home.y&&
+   area.episodes.find((e,index)=>index>0&&e.first_seconds>push.forward.seconds&&
+    e.first_seconds<=end&&e.first_seconds-push.forward.seconds<=120);
+  if(hit){
+   const title=T(winner==='mine'?'verdict.forwardRaidMine':'verdict.forwardRaidTheirs',
+    {building:T('verdict.target.'+push.forward.label)});
+   const counter=choices.find(r=>r!==area);
+   const facts=counter?T(counter.side==='mine'?'verdict.counterMine':'verdict.counterTheirs',
+    {targets:counter.targets,rounds:counter.episodes.length}):'';
+   return card('forward-raid',title,[forwardRow(push,winner),
+    {seconds:hit.first_seconds,text:T(winner==='mine'?'verdict.repeatMine':'verdict.repeatTheirs',
+     {rounds:area.episodes.length,count:area.targets})},ending],[facts,summary].filter(Boolean).join(' '));
+  }
+  const prior=area?.episodes.some(e=>e.other_side_pressure&&e.first_seconds<end-300);
+  const strong=counts?.[winner],weak=counts?.[winner==='mine'?'theirs':'mine'];
+  const paired=prior&&end-area.episodes.at(-1).last_seconds<=HORIZON&&strong>=15&&strong>=weak*1.5;
+  let title=T('verdict.raidUnconfirmed');
+  if(paired)title=T(winner==='mine'?'verdict.raidLeadMine':'verdict.raidLeadTheirs',{mine:counts.mine,theirs:counts.theirs});
+  else if(choices.length===2)title=T('verdict.twoRaids',{mine:choices[0].episodes.length,theirs:choices[1].episodes.length});
+  else if(area)title=T(winner==='mine'?'verdict.myRaids':'verdict.theirRaids',{rounds:area.episodes.length,count:area.targets});
+  if(counts&&Math.max(counts.mine,counts.theirs)>=15)rows.push({text:counts.text});
+  if(rows.length<3)rows.push(ending);
+  return card('villager-raids',title,rows,summary);
+ }
+
+ // Keep single age/queue differences out of verdicts. Show the recorded choices of
+ // both players when there is no stronger interaction, including older reports.
+ function comparison(a,other,end,ending,counts,unitName,winner){
+  const rows=[];
+  const title=T('verdict.even');
+  if(ending.seconds<600){
+   if(counts&&counts.mine+counts.theirs>0)rows.push({text:counts.text});
+   return card('short',T('verdict.shortEnd',{time:mmss(Math.round(ending.seconds))}),[...rows,ending]);
+  }
+  for(const age of [4,3,2]){
+   const checkpoints=[a.metrics,other.metrics].map(s=>s?.age_checkpoints?.[AGE_KEY[age]]);
+   const [mine,theirs]=checkpoints.map(c=>c?.command_seconds);
+   if(checkpoints.every(c=>Number.isFinite(c?.command_seconds)&&c.command_seconds>=end-180&&
+      c.command_seconds<end&&!Number.isFinite(c.reached_seconds))){
+    const text=T('verdict.bothClicks',{age:AGE(age),mine:mmss(mine),theirs:mmss(theirs)});
+    return card('age-orders',T('verdict.beforeArrival',{age:AGE(age)}),[{text},ending]);
+   }
+  }
+  // A collapse in requests can be compared only over two complete, adjacent windows.
+  const loser=winner==='mine'?'theirs':'mine';
+  if(counts&&end>=600&&winner&&a.replay_end?.side===loser&&!a.metrics?.recording_restored&&!other.metrics?.recording_restored){
+   const previous=counts[loser]<=2&&counts[winner]>=10?production(a,other,end-300):null;
+   if(previous&&previous[loser]>=10&&previous[loser]>=previous[winner]){
+    return card('orders-drop',T(loser==='mine'?'verdict.dropMine':'verdict.dropTheirs',
+     {before:previous[loser],after:counts[loser]}),[{text:previous.text},{text:counts.text},ending]);
+   }
+  }
+  const gap=signalsForReview(a,other,end);
+  if(gap)rows.push({text:gap});
+  if(counts)rows.push({text:counts.text});
+  rows.push(ending);
+  const [mine,theirs]=counts?.top||[];
+  if(mine&&theirs&&mine[1]>=3&&theirs[1]>=3){
+   const params={mine:unitName(mine[0]),theirs:unitName(theirs[0]),a:mine[1],b:theirs[1]};
+   const same=mine[0]===theirs[0];
+   if(!gap)rows.unshift({text:T('verdict.topOrders',params)});
+   return card('unit-orders',T(same?'verdict.sameOrders':'verdict.pairOrders',params),rows);
+  }
+  return card('unconfirmed',title,rows);
+ }
+
+ function signalsForReview(a,other,end){
+  if(end>=LONG){
+   const long=production(a,other,end,LATE);
+   if(long&&Math.max(long.mine,long.theirs)>=20&&Math.max(long.mine,long.theirs)>=1.5*Math.min(long.mine,long.theirs))return long.text;
+  }
+  for(const age of [4,3,2]){
+   const mine=reachOf(a.metrics,age),theirs=reachOf(other.metrics,age);
+   const latest=Math.max(mine??0,theirs??0);
+   if(!latest||latest>end||end-latest>HORIZON)continue;
+   if(mine==null||theirs==null)return T(mine==null?'verdict.arrivalTheirs':'verdict.arrivalMine',{age:AGE(age),time:mmss(latest)});
+   if(Math.abs(mine-theirs)>=60)return T(mine>theirs?'verdict.ageLate':'verdict.ageEarly',
+    {age:AGE(age),a:mmss(mine),b:mmss(theirs),gap:gap(mine-theirs)});
+  }
+  return null;
  }
 
  // {tone: 'good' | 'bad' | 'plain', kind, short, text, label}; language: 'ko' | 'en' (default: the page's)
- function of(match,language){
+ function of(match,language,unitName=name=>name){
   LANG=language||null;
-  try{return verdictOf(match);}finally{LANG=null;}
+  try{return verdictOf(match,unitName);}finally{LANG=null;}
  }
- function verdictOf(match){
+ function verdictOf(match,unitName){
   const a=match?.analysis,result=T(RESULT[match?.result]||'result.unknown'),label=T('verdict.label',{result});
   const reason=text=>({tone:'plain',kind:'none',short:text,text,label});
   if(!a)return reason(T({unavailable:'verdict.noReplay',parser_error:'verdict.failed'}[match?.analysis_status]||'verdict.pending'));
@@ -226,41 +340,37 @@
    const rows=pressureRows(p);
    return {...card('endgame-pressure',T('verdict.newSiteConcession'),[rows[1],rows[2],ending]),label};
   }
-  const raid=raidEvidence(match);
-  const counts=raid.state==='found'?raid.counts:production(a,other,end);
-  if(raid.recent){
-   const rows=raid.choices.map(raidRow);
-   const until=a.engine_income?.verified_until_seconds;
-   const covered=Number.isFinite(until)&&until>0&&until<end;
-   const tenths=Math.round(until*10)%10;
-   const summary=covered?T('verdict.raidCoverage',{time:mmss(until)+(tenths?'.'+tenths:'')}):'';
-   // Show both attackers, including counter-raids, without inferring casualties or a cause.
-   if(counts&&Math.max(counts.mine,counts.theirs)>=15)rows.push({text:counts.text});
-   if(rows.length<3)rows.push(ending);
-   return {...card('villager-raids',T('verdict.raidUnconfirmed'),rows,summary),label};
+  if(a.castle_pressure?.length){
+   const castle=signals(a,other,end).find(s=>s.kind==='castle-delay'&&winner&&s.worse===(winner==='theirs'));
+   if(castle)return {...castle,tone:'plain',title:castle.evidence.title,label};
   }
-  if(battle)return {...battle,label};
+  const push=winner&&endgame()?.forwardOrders?.(a,other,winner,end);
+  const raid=raidEvidence(match);
+  const review=raid.recent&&raidCard(a,raid,winner,push,ending);
+  if(review?.kind==='forward-raid')return {...review,label};
+  if(push?.response&&a.replay_end?.side===push.home.side&&ending.seconds-push.response.seconds<=120){
+   const params={first:T('verdict.target.'+push.forward.label),second:T('verdict.target.'+push.response.label)};
+   const rows=[forwardRow(push,winner),{seconds:push.response.seconds,
+    text:T(winner==='mine'?'verdict.endgameBuildMine':'verdict.endgameBuildTheirs',{building:params.second})},ending];
+   return {...card('forward-response',T('verdict.forwardResponse',params),rows),label};
+  }
+  if(battle&&battle.title!==T('verdict.even'))return {...battle,label};
+  if(review&&(!p||p.attacker!==winner||raid.choices.some(r=>r.side===winner)))return {...review,label};
+  if(battle&&!p)return {...battle,label};
   if(p){
    const rows=pressureRows(p);
    const evidence=p.both?[rows[0],pressureRows(p.other)[0]].sort((a,b)=>a.seconds-b.seconds):rows.slice(-2);
-   return {...card('endgame-observed',T('verdict.even'),[...evidence,ending]),label};
+   return {...card('endgame-observed',pressureTitle(p,winner),[...evidence,ending]),label};
   }
   const home=a.battle_evidence?.home_pressure;
   if(home){
    const text=T(home.side==='mine'?'verdict.endgameRaidTargetsMine':'verdict.endgameRaidTargetsTheirs',
     {start:mmss(home.first_seconds),end:mmss(home.last_seconds),count:home.count});
-   return {...card('endgame-observed',T('verdict.even'),[{text},ending]),label};
+   const title=home.side===winner?T(home.side==='mine'?'verdict.endgameRaidMine':'verdict.endgameRaidTheirs'):T('verdict.even');
+   return {...card('endgame-observed',title,[{text},ending]),label};
   }
-  if(a.castle_pressure?.length){
-   const reach={mine:{},theirs:{}};
-   for(const age of AGES){reach.mine[age]=reachOf(a.metrics,age);reach.theirs[age]=reachOf(other.metrics,age);}
-   const castle=castleDelay(a.castle_pressure,reach,a.metrics,other.metrics,dur)[0];
-   if(castle)return {kind:'castle-observed',tone:'plain',title:T('verdict.even'),short:T('verdict.even'),text:castle.text,evidence:castle.evidence,label};
-  }
-  const rows=[];
-  if(counts)rows.push({text:counts.text});
-  rows.push(ending);
-  return {...card('unconfirmed',T('verdict.even'),rows),label};
+  const counts=raid.state==='found'?raid.counts:production(a,other,end);
+  return {...comparison(a,other,end,ending,counts,unitName,winner),label};
  }
  // the list line's other two parts: my Feudal arrival and how far the engine matched this match
  function feudal(match,language){

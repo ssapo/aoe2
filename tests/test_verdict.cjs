@@ -101,7 +101,10 @@ test('a conversion by the losing side leaves the claim about the turning point o
 
 test('mobile unit pressure is described as recorded targets and uncertain records name the limit',()=>{
   const m=match('win',side({},[q(1720,'Knight',3)]),side({},[q(1720,'Camel Rider',3)]));
-  assert.match(V.of(m,'ko').battle[0].text,/나 3, 상대 3/);
+  const v=V.of(m,'ko',name=>name==='Knight'?'기사':'낙타 기병');
+  assert.equal(v.short,'막판 생산 지시 · 내 기사 vs 상대 낙타 기병');
+  assert.match(v.battle[0].text,/기사 3.*낙타 기병 3/);
+  assert.match(v.battle[1].text,/나 3, 상대 3/);
   m.analysis.battle_evidence={home_pressure:{side:'mine',first_seconds:1750,last_seconds:1790,count:5}};
   assert.equal(V.of(m,'en').kind,'endgame-observed');
   assert.match(V.of(m,'en').battle[0].text,/5 distinct units/);
@@ -127,7 +130,8 @@ test('repeat raids and late queues remain observations in either result directio
   assert.deepEqual([raid.mine,raid.theirs],[3,24]);
   assert.equal(V.of(m,'ko').kind,'villager-raids');
   assert.deepEqual(V.of({...m,result:'win'},'ko').battle,V.of(m,'ko').battle);
-  assert.match(V.of(m,'ko').short,/피해 규모 미확인/);
+  assert.match(V.of(m,'ko').short,/반복 주민 견제.*생산 지시 3:24/);
+  assert.match(V.of(m,'ko').summary,/사망 수는 확인되지/);
 });
 
 test('a held castle and timed defensive research explain an early Imperial lead lost',()=>{
@@ -140,12 +144,12 @@ test('a held castle and timed defensive research explain an early Imperial lead 
   const m=match('loss',ours,theirs,{dur:3403.62});
   m.analysis.castle_pressure=[{side:'mine',first_seconds:1651.67,last_seconds:2130.06,central:true}];
   const result=V.of(m,'ko');
-  assert.equal(result.kind,'castle-observed');
-  assert.equal(result.short,'결정 장면 미확인');
+  assert.equal(result.kind,'castle-delay');
+  assert.equal(result.short,'중앙 성 공략 지연 (27:32–35:30)');
   assert.match(result.text,/15분 6초.*34:23 정예 척후병.*34:43 고급 기병/);
   assert.match(V.of(m,'en').text,/Slow push against the central castle.*34:23 Elite Skirmisher/);
   m.analysis.opponents[0].metrics.full_timeline=army(2600,40);
-  assert.notEqual(V.of(m).kind,'castle-observed');
+  assert.notEqual(V.of(m).kind,'castle-delay');
 });
 test('standalone army orders, age access and arrival time never headline either result',()=>{
   for(const result of ['win','loss',undefined]){
@@ -156,7 +160,7 @@ test('standalone army orders, age access and arrival time never headline either 
   }
 });
 test('short matches, no analysis and the engine part',()=>{
-  assert.equal(V.of(match('win',side({},[]),side({},[]),{dur:373})).short,'결정 장면 미확인');
+  assert.equal(V.of(match('win',side({},[]),side({},[]),{dur:373})).short,'6:13에 끝난 짧은 경기');
   assert.equal(V.of({result:'loss',analysis_status:'unavailable'}).short,'리플이 없어 결론 없음');
   assert.equal(V.of({result:'loss',analysis_status:'parser_error'}).short,'분석 실패라 결론 없음');
   assert.equal(V.of({result:'loss',analysis_status:'pending'}).short,'분석 전이라 결론 없음');
@@ -171,8 +175,8 @@ test('late production gaps over two hours stay as requests and stop at GG',()=>{
   const m=match('win',a,side({왕정:1940},[q(7305,'Knight',10)]),{dur:7460});
   m.analysis.replay_end={side:'theirs',gg_seconds:7400,resign_seconds:7455};
   const v=V.of(m);
-  assert.equal(v.short,'결정 장면 미확인');
-  assert.match(v.battle[0].text,/나 30, 상대 10/);
+  assert.match(v.short,/양쪽 모두.*생산/);
+  assert.match(v.battle.at(-2).text,/나 30, 상대 10/);
   assert.equal(v.battle.at(-1).seconds,7455);
   delete m.analysis.opponents[0].metrics.full_timeline;
   assert.equal(V.of(m).battle.length,1);
@@ -186,7 +190,7 @@ test('both raid directions and verified income horizon remain separate from loss
   const raid=(side,targets,times)=>({side,targets,episodes:times.map(t=>({first_seconds:t,last_seconds:t}))});
   m.analysis.villager_raids=[raid('mine',6,[754,809,900,1209]),raid('theirs',5,[1115,1171,1239])];
   const v=V.of(m);
-  assert.match(v.short,/피해 규모 미확인/);
+  assert.match(v.short,/나 4차례, 상대 3차례/);
   assert.match(v.summary,/수입 검증은 13:15.7까지/);
   assert.match(v.battle[0].text,/6기를 4차례/);
   assert.match(v.battle[1].text,/5기를 3차례/);
@@ -206,4 +210,77 @@ test('two late attacks of different ranks cannot promote a unilateral pressure h
   assert.equal(v.battle.length,3);
   assert.match(v.battle[0].text,/내 명령/);
   assert.match(v.battle[1].text,/상대 명령/);
+});
+
+test('forward build and villager targeting must be ordered and near the same starting TC',()=>{
+  const build={kind:'BUILD',label:'Donjon',seconds:1100,x:86,y:75};
+  const m=match('win',side({},[build]),side({},[]),{dur:1250,engine:800.4});
+  m.analysis.map_view={initial_buildings:[
+    {side:'mine',label:'Town Center',x:12,y:12},{side:'theirs',label:'Town Center',x:75,y:75}
+  ]};
+  m.analysis.replay_end={side:'theirs',resign_seconds:1250};
+  const area={side:'mine',site:[75,75],targets:4,episodes:[900,1160].map(t=>({first_seconds:t,last_seconds:t}))};
+  m.analysis.villager_raids=[area];
+  const v=V.of(m,'ko');
+  assert.equal(v.kind,'forward-raid');
+  assert.match(v.title,/돈존 건설 지시 후 주민/);
+  assert.match(v.battle[0].text,/11칸/);
+  assert.deepEqual(v.battle.map(e=>e.seconds),[1100,1160,1250]);
+  assert.equal(v.tone,'plain');
+  assert.notEqual(V.of({...m,result:'loss'}).kind,'forward-raid');
+  area.site=[79,80];
+  assert.notEqual(V.of(m).kind,'forward-raid');
+  area.site=[75,75];
+  build.seconds=1170;
+  assert.notEqual(V.of(m).kind,'forward-raid');
+});
+
+test('nearby defensive response needs a matching concession to be a candidate',()=>{
+  const defensive={kind:'BUILD',label:'Watch Tower',seconds:1140,x:75,y:74};
+  const enemy={kind:'BUILD',label:'Castle',seconds:1105,x:80,y:75};
+  const m=match('loss',side({},[defensive]),side({},[enemy]),{dur:1240});
+  m.analysis.map_view={initial_buildings:[
+    {side:'mine',label:'Town Center',x:75,y:75},{side:'theirs',label:'Town Center',x:12,y:12}
+  ]};
+  assert.notEqual(V.of(m).kind,'forward-response');
+  m.analysis.replay_end={side:'mine',resign_seconds:1240};
+  assert.equal(V.of(m).kind,'forward-response');
+  assert.equal(V.of(m,'en').battle.length,3);
+  defensive.x=60;
+  assert.notEqual(V.of(m).kind,'forward-response');
+});
+
+test('the two-window drop needs both sides and a resignation, including a previously active loser',()=>{
+  const m=match('win',side({},[q(700,'Knight',5),q(1050,'Knight',14)]),
+    side({},[q(700,'Archer',17),q(1050,'Archer',1)]),{dur:1200});
+  assert.notEqual(V.of(m).kind,'orders-drop');
+  m.analysis.replay_end={side:'theirs',resign_seconds:1200};
+  assert.equal(V.of(m).kind,'orders-drop');
+  assert.match(V.of(m).short,/17에서 1/);
+  assert.notEqual(V.of({...m,result:'loss'}).kind,'orders-drop');
+  m.analysis.metrics.recording_restored=true;
+  assert.notEqual(V.of(m).kind,'orders-drop');
+});
+
+test('a late building sequence names both locations in the order they were targeted',()=>{
+  const m=match('win',side({},[]),side({},[
+    {kind:'BUILD',seconds:700,label:'Town Center',x:10,y:20},
+    {kind:'BUILD',seconds:710,label:'Farm',x:15,y:25}
+  ]),{dur:1540});
+  m.analysis.map_view={order_targets_recorded:true,command_activity:[
+    {kind:'ORDER',seconds:1400,x:15,y:25,side:'mine'},
+    {kind:'ORDER',seconds:1500,x:10,y:20,side:'mine'}
+  ]};
+  assert.match(V.of(m).short,/농장 → 마을 회관/);
+  assert.equal(V.of({...m,result:'loss'}).short,'결정 장면 미확인');
+});
+
+test('two late research clicks give context without inferring an age arrival',()=>{
+  const m=match('loss',side({},[]),side({},[]),{dur:805});
+  m.analysis.metrics.age_checkpoints.성주={command_seconds:700};
+  m.analysis.opponents[0].metrics.age_checkpoints.성주={command_seconds:720};
+  assert.equal(V.of(m).kind,'age-orders');
+  assert.match(V.of(m).battle[0].text,/11:40.*12:00/);
+  m.analysis.metrics.age_checkpoints.성주.reached_seconds=800;
+  assert.notEqual(V.of(m).kind,'age-orders');
 });
