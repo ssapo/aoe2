@@ -315,10 +315,149 @@
   return null;
  }
 
+ // The summary describes a sustained change. Preserve the end of the game
+ // separately so a resignation or deletion cannot become its explanation.
+ function conversionFlow(a,other,end){
+  const c=a.battle_evidence?.conversion;
+  if(!Number.isFinite(c?.workshop_seconds)||!Number.isFinite(c.first_seconds)||
+     !Number.isFinite(c.last_seconds)||c.last_seconds<c.first_seconds||!['mine','theirs'].includes(c.side)||
+     c.workshop_seconds>=c.first_seconds||c.last_seconds>end||!(c.count>=2))return null;
+  const mine=c.side==='mine';
+  const defense=mine?a.metrics:other.metrics;
+  const monk=queue(defense).find(([time,name])=>name==='Monk'&&time>=c.first_seconds-600&&time<c.first_seconds);
+  if(!monk||c.first_seconds-Math.min(monk[0],c.workshop_seconds)<150)return null;
+  const [monkTime]=monk;
+  const side=mine?'Mine':'Theirs';
+  const phases=[
+   {seconds:monkTime,text:T('flow.monks'+side)},
+   {seconds:c.workshop_seconds,text:T('flow.workshop'+side)},
+   {seconds:c.first_seconds,text:T('flow.convert'+side,{count:c.count,until:mmss(Math.round(c.last_seconds))})},
+  ].sort((a,b)=>a.seconds-b.seconds);
+  const defender=reachOf(defense,3),attacker=reachOf(mine?other.metrics:a.metrics,3);
+  const lead=attacker!=null&&defender!=null&&defender-attacker>=60&&defender<=phases[0].seconds;
+  const early=monkTime<c.workshop_seconds;
+  const timing=monkTime===c.workshop_seconds?'':T('flow.'+(early?'prepared':'responded')+side,
+   {gap:gap(monkTime-c.workshop_seconds)});
+  const age=lead?T('flow.castle'+side,{gap:gap(defender-attacker)}):'';
+  return {title:T('flow.siege'+side),summary:[age,timing].filter(Boolean).join(' '),phases};
+ }
+
+ // Compare three consecutive four-minute stretches, not the last batch of units.
+ // A switch must persist across both later stretches, with orders on both sides.
+ function compositionFlow(a,other,end,unitName){
+  const span=240;
+  const sides=[a.metrics,other.metrics];
+  if(!Number.isFinite(end)||end<3*span||sides.some(s=>!Array.isArray(s?.full_timeline)))return null;
+  if(sides.some(s=>s.full_timeline.some(e=>['QUEUE','TRAIN'].includes(e.kind)&&e.seconds<end&&
+   (!Number.isFinite(e.amount)||!e.label||/^Unit (?:\d+|\?)$/.test(e.label)))))return null;
+  const orders=sides.map(s=>queue(s).filter(([time,name])=>time>=0&&time<end&&!NON_MIL.has(name)));
+  const intervals=[];
+  for(let start=0;start+span<=end;start+=span){
+   const pair=orders.map(list=>{
+    const totals=new Map();
+    let total=0;
+    for(const [time,name,n] of list){
+     if(time<start||time>=start+span)continue;
+     totals.set(name,(totals.get(name)||0)+n);
+     total+=n;
+    }
+    const [name,count]=[...totals].sort((x,y)=>y[1]-x[1])[0]||[];
+    return {name,count,total};
+   });
+   intervals.push({seconds:start,pair});
+  }
+  for(let i=intervals.length-3;i>=0;i--){
+   const phases=intervals.slice(i,i+3);
+   if(end-phases[2].seconds>900)break;
+   if(phases.some(p=>p.pair.some(x=>!x.name||x.count<3)))continue;
+   const changed=[0,1].filter(index=>{
+    const [before,after,later]=phases.map(p=>p.pair[index]);
+    return before.name!==after.name&&after.name===later.name&&
+     [before,after,later].every(x=>x.count>=5&&x.count>=x.total*0.5);
+   });
+   if(changed.length!==1)continue;
+   const index=changed[0];
+   const before=unitName(phases[0].pair[index].name),after=unitName(phases[1].pair[index].name);
+   return {title:T(index===0?'flow.switchMine':'flow.switchTheirs',{before,after}),
+    summary:T('flow.switchSummary'),phases:phases.map(({seconds,pair})=>({
+     seconds,until:seconds+span,text:T('flow.mix',{mine:unitName(pair[0].name),a:pair[0].count,
+       theirs:unitName(pair[1].name),b:pair[1].count}),
+    }))};
+  }
+  return null;
+ }
+
+ // An upgrade order and repeated orders for that unit line give strategic
+ // context for the next push. Neither proves that those units reached it.
+ const upgrades={
+  Champion:['Two-Handed Swordsman','Militia'],Paladin:['Cavalier','Knight'],
+  Hussar:['Light Cavalry','Scout Cavalry'],Halberdier:['Pikeman','Spearman'],
+  Arbalester:['Crossbowman','Archer'],
+ };
+ function upgradeBeforePush(metrics,first){
+  const timeline=metrics?.full_timeline||[];
+  const tech=timeline.findLast(e=>e.kind==='RESEARCH'&&Object.hasOwn(upgrades,e.label)&&
+    e.seconds<first&&first-e.seconds<=600);
+  if(!tech)return null;
+  const [prior,base]=upgrades[tech.label];
+  const started=timeline.some(e=>e.kind==='RESEARCH'&&e.label===prior&&
+   e.seconds<tech.seconds&&tech.seconds-e.seconds<=360);
+  if(!started)return null;
+  const group=queue(metrics).filter(([time,name])=>time>tech.seconds&&time<first&&
+   [base,prior,tech.label].includes(name));
+  if(!group.length||group.at(-1)[0]-group[0][0]<45)return null;
+  return tech;
+ }
+
+ function matchFlow(match,local,unitName){
+  const a=match?.analysis,other=a?.opponents?.[0];
+  if(!other||local.kind==='none'||local.kind==='castle-delay'||a.metrics?.recording_restored||
+     other.metrics?.recording_restored)return null;
+  const end=a.replay_end?.gg_seconds??a.replay_end?.resign_seconds??a.duration_game_seconds;
+  if(!(end>=600))return null;
+  const conversion=conversionFlow(a,other,end);
+  if(conversion)return conversion;
+  const run=endgame()?.campaign?.(a,other,end);
+  if(!run)return compositionFlow(a,other,end,unitName);
+  const side=run.side==='mine'?'Mine':'Theirs';
+  const start=run.earlier||run.from;
+  const direct=a.map_view.order_targets_recorded;
+  const tech=direct&&!start.economic&&['advance','pressure'].includes(run.type)&&
+   upgradeBeforePush(run.side==='mine'?a.metrics:other.metrics,start.seconds);
+  const phases=[run.from,run.middle,run.to].map(event=>{
+   const who=event.side==='mine'?'Mine':'Theirs';
+   if(event.label==='Villager')return {seconds:event.seconds,text:T('flow.villager'+who)};
+   const building=T('verdict.target.'+event.label);
+   const key=direct?'verdict.endgameTarget':'flow.location';
+   const text=T(key+who,{building});
+   return {seconds:event.seconds,text};
+  });
+  if(!direct){
+   const both=run.type==='exchange'||run.type==='counter';
+   const from=T('verdict.target.'+run.from.label),to=T('verdict.target.'+run.to.label);
+   const sites=from===to?from:from+' → '+to;
+   const title=both?T('flow.locationsBoth'):T('flow.locations'+side,{sites});
+   return {title,phases,summary:T('flow.coordinates')};
+  }
+  if(tech){
+   const unit=unitName(tech.label);
+   phases[0]={seconds:tech.seconds,text:T('flow.tech'+side,{unit})};
+   phases[1]={seconds:start.seconds,text:T('verdict.endgameTarget'+side,{building:T('verdict.target.'+start.label)})};
+   return {title:T('flow.techTitle'+side,{unit}),phases,summary:T('flow.techContext')};
+  }
+  const title=T(run.type==='exchange'?'flow.exchange':'flow.'+run.type+side);
+  return {title,phases,summary:T('flow.span',{span:gap(run.to.seconds-run.from.seconds)})};
+ }
+
  // {tone: 'good' | 'bad' | 'plain', kind, short, text, label}; language: 'ko' | 'en' (default: the page's)
  function of(match,language,unitName=name=>name){
   LANG=language||null;
-  try{return verdictOf(match,unitName);}finally{LANG=null;}
+  try{
+   const local=verdictOf(match,unitName);
+   const flow=matchFlow(match,local,unitName);
+   if(!flow)return local;
+   return {...local,flow,title:flow.title,short:flow.title,text:flow.title,tone:'plain'};
+  }finally{LANG=null;}
  }
  function verdictOf(match,unitName){
   const a=match?.analysis,result=T(RESULT[match?.result]||'result.unknown'),label=T('verdict.label',{result});
@@ -331,6 +470,10 @@
   const end=a.replay_end?.gg_seconds??a.replay_end?.resign_seconds??dur;
   const ending=endRow(a.replay_end,dur);
   const battle=battleCard(a,winner,ending);
+  if(a.castle_pressure?.length){
+   const castle=signals(a,other,end).find(s=>s.kind==='castle-delay'&&winner&&s.worse===(winner==='theirs'));
+   if(castle)return {...castle,tone:'plain',title:castle.evidence.title,label};
+  }
   if(battle?.kind==='battle-evidence')return {...battle,label};
   const p=endgame()?.pressure(a,other,dur);
   // On newer reports the order at the new foundation has an object target. Require a
@@ -339,10 +482,6 @@
      a.replay_end?.side===p.rebuild.side&&ending.seconds>=p.rebuild.first&&ending.seconds-p.rebuild.last<=90){
    const rows=pressureRows(p);
    return {...card('endgame-pressure',T('verdict.newSiteConcession'),[rows[1],rows[2],ending]),label};
-  }
-  if(a.castle_pressure?.length){
-   const castle=signals(a,other,end).find(s=>s.kind==='castle-delay'&&winner&&s.worse===(winner==='theirs'));
-   if(castle)return {...castle,tone:'plain',title:castle.evidence.title,label};
   }
   const push=winner&&endgame()?.forwardOrders?.(a,other,winner,end);
   const raid=raidEvidence(match);

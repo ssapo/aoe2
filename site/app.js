@@ -59,7 +59,7 @@
     'Scale Barding Armor':'기병 방어 1단계','Chain Barding Armor':'기병 방어 2단계',
     'Plate Barding Armor':'기병 방어 3단계','Bloodlines':'혈통','Husbandry':'사육술','Ballistics':'탄도학',
     'Feudal Age':'봉건 시대','Castle Age':'성주 시대','Imperial Age':'왕정 시대',
-    'Militia':'시민군','Man-at-Arms':'무장 병사','Long Swordsman':'장검병','Two-Handed Swordsman':'양손 검병',
+    'Champion':'챔피언','Militia':'시민군','Man-at-Arms':'무장 병사','Long Swordsman':'장검병','Two-Handed Swordsman':'양손 검병',
     'Longbowman':'장궁병','Elite Longbowman':'정예 장궁병','Petard':'폭파병','Ghulam':'굴람','Elite Ghulam':'정예 굴람',
     'Mounted Crossbowman':'기마 석궁병','Onager':'아너저 투석기','Trebuchet':'트레뷰셋 투석기','Scorpion':'스콜피온',
     'Bombard Cannon':'사석포','Hand Cannoneer':'총통병','Armored Elephant':'장갑 코끼리','Battle Elephant':'전투 코끼리',
@@ -564,19 +564,31 @@
     const production=info.mine!=null&&info.theirs!=null&&info.mine+info.theirs>0?`<p>${esc(info.counts.text)}</p>`:'';
     return `<div class="verdict-raids"><ul>${rows}</ul>${production}</div>`;
   }
-  // The match verdict stays first in every review. Timed evidence gets a separate row for each event.
+  function matchFlowHtml(flow){
+    const phases=flow.phases.map(phase=>{
+      const until=Number.isFinite(phase.until)?`<span>–</span>${verdictTime(phase.until)}`:'';
+      return `<li class="verdict-phase">
+        <div class="verdict-time-row">${verdictTime(phase.seconds)}${until}</div>
+        <p>${esc(phase.text)}</p>
+      </li>`;
+    });
+    const summary=flow.summary?`<p class="verdict-summary">${esc(flow.summary)}</p>`:'';
+    return `${summary}<ol class="verdict-flow match-flow">${phases.join('')}</ol>`;
+  }
+
   function verdictCard(m){
     const v=window.SSAPOVerdict?.of(m,I18N.lang(),label);if(!v)return '';
     const outcome=m.result==='win'?'win':m.result==='loss'?'loss':'unknown';
-    const candidate=['battle-evidence','endgame-pressure','forward-response'].includes(v.kind);
-    const observation=candidate||v.kind==='none'?'':`<span class="verdict-label">${t('verdict.observedLabel')}</span>`;
+    const heading=v.flow||v.kind==='castle-delay'?'flow.label':'verdict.observedLabel';
+    const observation=v.kind==='none'?'':`<span class="verdict-label">${t(heading)}</span>`;
     const headline=v.title||v.evidence?.title||v.short;
-    const battle=v.battle?.map(row=>`<li>${Number.isFinite(row.seconds)?`<strong>${fmtTime(Math.round(row.seconds))}</strong> `:''}${esc(row.text)}</li>`).join('');
+    const battle=v.battle?.map(row=>`<li>${Number.isFinite(row.seconds)?verdictTime(row.seconds)+' ':''}${esc(row.text)}</li>`).join('');
     const details=battle?`${v.summary?`<p class="verdict-summary">${esc(v.summary)}</p>`:''}<ul class="verdict-battle">${battle}</ul>`:v.evidence?castleVerdict(v.evidence):
       `${v.text!==v.short?`<p class="verdict-summary">${esc(v.text)}</p>`:''}${v.kind!=='none'?`<small>${t('verdict.note')}</small>`:''}`;
+    const content=v.flow?`${matchFlowHtml(v.flow)}<details><summary>${t('flow.evidence')}</summary>${details}</details>`:details;
     return `<section class="verdict-card verdict-${v.tone}" data-section="verdict" aria-labelledby="verdict-heading">
       <div class="verdict-meta"><span class="verdict-label">${t('verdict.cardLabel')}</span>${observation}<span class="verdict-outcome verdict-outcome-${outcome}">${t('result.'+outcome)}</span></div>
-      <h3 id="verdict-heading">${esc(headline)}</h3>${details}<details><summary>${t('verdict.raidsLabel')}</summary>${raidDetails(m)}</details>
+      <h3 id="verdict-heading">${esc(headline)}</h3>${content}<details><summary>${t('verdict.raidsLabel')}</summary>${raidDetails(m)}</details>
     </section>`;
   }
   function openSettings() {

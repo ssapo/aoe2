@@ -19,16 +19,88 @@ test('recorded battle evidence produces a localized verdict with the supporting 
   m.analysis.replay_end={side:'theirs',resign_seconds:1303.15};
   const verdict=V.of(m,'ko');
   assert.equal(verdict.kind,'battle-evidence');
-  assert.match(verdict.title,/후보.*전향/);
+  assert.match(verdict.title,/막판 전향/);
   assert.deepEqual(verdict.battle.map(e=>e.seconds),[1284.46,1292.19,1303.15]);
   assert.match(verdict.battle[0].text,/최소 4기/);
-  assert.match(V.of(m,'en').title,/Possible turning point/);
+  assert.match(V.of(m,'en').title,/Closing events/);
   const otherResult=V.of({...m,result:'loss'},'ko');
   assert.equal(otherResult.tone,'plain');
   m.analysis.battle_evidence.withdrawal.delete_seconds=1150;
   assert.equal(V.of(m,'ko').kind,'endgame-observed');
   m.analysis.battle_evidence=null;
   assert.notEqual(V.of(m,'ko').kind,'battle-evidence');
+});
+
+
+test('preparations and the first conversion precede the closing orders on the card',()=>{
+  const m=match('win',side({성주:803},[q(889,'Monk'),q(1120,'Monk')]),side({성주:641},[]),{dur:1303});
+  const a=m.analysis;
+  a.battle_evidence={
+    conversion:{side:'mine',first_seconds:1232,last_seconds:1284,count:4,workshop_seconds:1011},
+    withdrawal:{side:'theirs',count:2,delete_seconds:1292},
+  };
+  a.replay_end={side:'theirs',resign_seconds:1303};
+  const v=V.of(m);
+  assert.match(v.short,/전진 공성.*수도사/);
+  assert.match(v.flow.summary,/2분 42초.*2분 2초/);
+  assert.deepEqual(v.flow.phases.map(p=>p.seconds),[889,1011,1232]);
+  assert.deepEqual(v.battle.map(p=>p.seconds),[1284,1292,1303]);
+  assert.doesNotMatch(JSON.stringify(V.of(m,'en').flow),/[가-힣]/);
+  a.replay_end.gg_seconds=1200;
+  assert.equal(V.of(m).flow,undefined);
+});
+
+test('sustained back and forth pressure outweighs a burst just before resignation',()=>{
+  const build=(label,x)=>({kind:'BUILD',label,seconds:10,x,y:1});
+  const m=match('loss',side({},[build('Castle',10)]),
+    side({},[build('Gate',20),build('Town Center',30),build('Farm',40)]),{dur:1800});
+  const aim=(side,seconds,x)=>({kind:'ORDER',side,seconds,x,y:1});
+  const orders=[...[680,780,870].map(t=>aim('theirs',t,10)),
+    aim('mine',990,20),aim('mine',1130,20),aim('mine',1260,30),aim('mine',1390,40),
+    ...[1780,1781,1782,1783].map(t=>aim('theirs',t,10))];
+  m.analysis.map_view={order_targets_recorded:true,command_activity:orders};
+  const v=V.of(m);
+  assert.match(v.short,/반격/);
+  assert.deepEqual(v.flow.phases.map(p=>p.seconds),[870,990,1390]);
+  assert.deepEqual(V.of({...m,result:'win'}).flow,v.flow);
+  m.analysis.replay_end={side:'mine',gg_seconds:1120,resign_seconds:1800};
+  assert.equal(V.of(m).flow,undefined);
+  delete m.analysis.replay_end;
+  m.analysis.map_view.order_targets_recorded=false;
+  assert.equal(V.of(m).flow,undefined);
+  m.analysis.map_view.order_targets_recorded=true;
+  m.analysis.map_view.command_activity=orders.slice(-4);
+  assert.equal(V.of(m).flow,undefined);
+});
+
+test('a linked upgrade and continued orders explain the lead-in to a push',()=>{
+  const tech=(seconds,label)=>({kind:'RESEARCH',label,seconds});
+  const mine=side({},[tech(550,'Two-Handed Swordsman'),tech(625,'Champion'),q(690,'Militia',5),q(790,'Militia',5)]);
+  const enemy=side({},[{kind:'BUILD',label:'Castle',seconds:100,x:10,y:10},
+    {kind:'BUILD',label:'Town Center',seconds:200,x:20,y:20}]);
+  const m=match('win',mine,enemy,{dur:1400});
+  const aim=(seconds,x)=>({kind:'ORDER',side:'mine',seconds,x,y:x,selected_count:4});
+  const view={order_targets_recorded:true,command_activity:[aim(880,10),aim(960,10),aim(1060,20),aim(1210,20)]};
+  m.analysis.map_view=view;
+  const v=V.of(m,'en');
+  assert.match(v.short,/Champion/);
+  assert.deepEqual(v.flow.phases.map(p=>p.seconds),[625,880,1210]);
+  mine.metrics.full_timeline.pop();
+  assert.doesNotMatch(V.of(m,'en').short,/Champion/);
+  view.order_targets_recorded=false;
+  assert.match(V.of(m,'en').flow.summary,/locations only/);
+  assert.doesNotMatch(V.of(m,'en').short,/pressure|Champion/);
+});
+
+test('composition needs a persistent change with comparable orders on both sides',()=>{
+  const m=match('loss',side({},[q(30,'Knight',7),q(251,'Archer',9),q(490,'Archer',6)]),
+    side({},[q(60,'Spearman',9),q(320,'Spearman',12),q(560,'Spearman',12)]),{dur:750});
+  assert.match(V.of(m,'en').short,/Knight → Archer/);
+  m.analysis.metrics.full_timeline[2].label='Knight';
+  assert.equal(V.of(m).flow,undefined);
+  m.analysis.metrics.full_timeline[2].label='Archer';
+  m.analysis.metrics.recording_restored=true;
+  assert.equal(V.of(m).flow,undefined);
 });
 
 test('late pressure connects the targets before GG on both old and new reports',()=>{
@@ -52,7 +124,7 @@ test('late pressure connects the targets before GG on both old and new reports',
   assert.deepEqual(result.battle.map(e=>e.seconds),[1260,1280,1360]);
   assert.match(result.battle[1].text,/마을 회관/);
   assert.equal(V.of({...fresh,result:'loss'}).tone,'plain');
-  assert.match(V.of(fresh,'en').title,/Possible turning point/);
+  assert.match(V.of(fresh,'en').title,/Closing pressure/);
 });
 
 test('pressure from the losing side is reported with the recorded concession',()=>{

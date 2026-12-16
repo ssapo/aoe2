@@ -1,4 +1,4 @@
-/* Links late command destinations to enemy building locations recorded in the same replay. */
+/* Match command destinations to enemy building locations across the replay. */
 (function(root){
  'use strict';
  const sides=['mine','theirs'];
@@ -8,7 +8,7 @@
  const labelOf=label=>typeof label==='string'&&/^(Fortified )?Gate(?: |$)/.test(label)?'Gate':label;
  const cache=new WeakMap();
 
- function targets(analysis,opponent,end){
+ function targets(analysis,opponent,end,from=end-270){
   const view=analysis.map_view;
   if(!view?.command_activity?.length)return [];
   const spots=new Map();
@@ -27,7 +27,7 @@
   const used=new Set();
   for(const order of view.command_activity){
    if(order.kind!=='ORDER'||(!view.order_targets_recorded&&!(order.selected_count>0))||order.ground_order||
-      order.seconds<end-270||order.seconds>end||!sides.includes(order.side))continue;
+      !Number.isFinite(order.seconds)||order.seconds<from||order.seconds>end||!sides.includes(order.side))continue;
    const sites=spots.get(coord(order));
    if(!sites)continue;
    let target=null;
@@ -104,6 +104,73 @@
   return {forward,response,home:enemy[0],distance:Math.round(distance(forward,enemy[0]))};
  }
 
- const api={pressure,forwardOrders};
+ // Read the whole replay independently of the result. Group nearby orders into
+ // stretches of pressure, counting bursts of clicks as a single observation.
+ function pressureRuns(events){
+  const runs=[];
+  let run;
+  for(const event of events.sort((a,b)=>a.seconds-b.seconds)){
+   if(!run||event.seconds-run.last.seconds>210){
+    run={first:event,last:event,samples:[],locations:new Set()};
+    runs.push(run);
+   }
+   run.last=event;
+   if(!run.samples.length||event.seconds-run.samples.at(-1).seconds>=45)run.samples.push(event);
+   run.locations.add(event.key);
+   if(event.economic)run.lastEconomy=event;
+  }
+  return runs.filter(r=>r.samples.length>=3&&r.last.seconds-r.first.seconds>=150);
+ }
+
+ function campaign(a,other,end){
+  const view=a.map_view;
+  if(!view?.command_activity?.length)return null;
+  const events={mine:[],theirs:[]};
+  for(const site of targets(a,other,end,0)){
+   const side=site.side==='mine'?'theirs':'mine';
+   for(const seconds of site.times){
+    if(seconds<end)events[side].push({side,seconds,key:site.key,label:site.label,economic:economy.has(site.label)});
+   }
+  }
+  for(const raid of a.villager_raids||[]){
+   if(!sides.includes(raid?.side)||!Array.isArray(raid.site))continue;
+   for(const episode of raid.episodes||[]){
+    const seconds=episode.first_seconds;
+    if(!Number.isFinite(seconds)||seconds<0||seconds>=end)continue;
+    events[raid.side].push({side:raid.side,seconds,key:raid.site.join(','),label:'Villager',economic:true});
+   }
+  }
+  const runs=sides.flatMap(side=>pressureRuns(events[side]));
+  // Compare the breadth of distinct, sustained episodes. Use the finish only
+  // to exclude stale pressure or a push later answered by the other side.
+  const candidates=[];
+  for(const run of runs){
+   const {first,lastEconomy}=run;
+   if(!lastEconomy||lastEconomy.seconds-first.seconds<150||end-lastEconomy.seconds>Math.min(900,end*0.4))continue;
+   const opposite=runs.filter(r=>r.first.side!==first.side);
+   const previous=opposite.findLast(r=>r.last.seconds<first.seconds&&first.seconds-r.last.seconds<=480);
+   const contested=opposite.flatMap(r=>r.samples).find(e=>
+    e.seconds>=first.seconds+30&&e.seconds<=lastEconomy.seconds-30);
+   if(!previous&&run.locations.size<2&&first.label!=='Villager')continue;
+   if(!view.order_targets_recorded&&(run.locations.size<2||run.samples.length<4))continue;
+   if(opposite.some(r=>r.first.seconds>lastEconomy.seconds))continue;
+   const from=previous&&!contested?previous.last:first;
+   const midpoint=(first.seconds+lastEconomy.seconds)/2;
+   const interior=run.samples.filter(e=>e.seconds>=first.seconds+45&&e.seconds<lastEconomy.seconds-30);
+   const middle=contested||(previous?first:interior.sort((a,b)=>Math.abs(a.seconds-midpoint)-Math.abs(b.seconds-midpoint))[0]);
+   if(!middle)continue;
+   let type='pressure';
+   if(contested)type='exchange';
+   else if(previous)type='counter';
+   else if(!first.economic)type='advance';
+   const breadth=Math.min(6,run.locations.size)+Math.min(10,run.samples.length);
+   const earlier=runs.findLast(r=>r.first.side===first.side&&r.last.seconds<first.seconds&&
+    first.seconds-r.last.seconds<=300&&!r.first.economic);
+   candidates.push({type,side:first.side,from,middle,to:lastEconomy,breadth,earlier:earlier?.first});
+  }
+  return candidates.sort((a,b)=>b.breadth-a.breadth||b.to.seconds-a.to.seconds)[0]||null;
+ }
+
+ const api={pressure,forwardOrders,campaign};
  if(typeof module==='object'&&module.exports)module.exports=api;else root.SSAPOEndgame=api;
 })(typeof window==='undefined'?globalThis:window);

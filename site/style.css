@@ -613,6 +613,9 @@ details.timeline-history[open]>summary{margin-bottom:10px}
 }
 .verdict-phase {min-width:0;padding:9px 11px;background:var(--surface);border:1px solid var(--border);border-radius:7px}
 .verdict-phase-focus {background:var(--surface-quiet);border-color:var(--border-strong)}
+.match-flow .verdict-phase p {font-size:13px;line-height:1.5;margin:6px 0 0;word-break:keep-all;overflow-wrap:anywhere}
+.verdict-card>details {margin-top:10px;font-size:12px;color:var(--muted-strong)}
+.verdict-card>details>summary {cursor:pointer;width:fit-content}
 .verdict-phase h4 {margin:0 0 3px;color:var(--ink);font-size:12px;line-height:1.4}
 .verdict-phase p {margin:2px 0 0;color:var(--muted-strong);font-size:11px;line-height:1.35}
 .verdict-span {color:var(--accent);white-space:nowrap}
