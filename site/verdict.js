@@ -331,7 +331,7 @@
   const phases=[
    {seconds:monkTime,text:T('flow.monks'+side)},
    {seconds:c.workshop_seconds,text:T('flow.workshop'+side)},
-   {seconds:c.first_seconds,text:T('flow.convert'+side,{count:c.count,until:mmss(Math.round(c.last_seconds))})},
+   {seconds:c.first_seconds,text:T('flow.convert'+side)},
   ].sort((a,b)=>a.seconds-b.seconds);
   const defender=reachOf(defense,3),attacker=reachOf(mine?other.metrics:a.metrics,3);
   const lead=attacker!=null&&defender!=null&&defender-attacker>=60&&defender<=phases[0].seconds;

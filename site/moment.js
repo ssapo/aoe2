@@ -76,7 +76,160 @@
     return !finite(total)?'unknown':total<sum?'short':'check';
   }
 
-  // the state at `at` seconds and the three options; `analysis` is one match's analysis object
+  // Compare the players using only evidence available at the selected game time.
+  // Pressure, income and age access describe different advantages, not win odds.
+  const fieldControl=global.SSAPOFieldControl||(typeof require==='function'?require('./field-control.js'):null);
+  const endgame=global.SSAPOEndgame||(typeof require==='function'?require('./endgame.js'):null);
+  const sideKey=index=>index===0?'Mine':'Theirs';
+  function incomeEdge(income,now){
+    if(!finite(income?.verified_until_seconds)||income.verified_until_seconds<now||
+       !Array.isArray(income.points))return null;
+    const to=income.points.findLast(p=>p[0]<=now);
+    if(!to||now-to[0]>10)return null;
+    const from=income.points.findLast(p=>p[0]<=to[0]-180);
+    if(!from||to[0]-from[0]!==180||[from,to].some(p=>p.length!==9||!p.every(finite)))return null;
+    const gains=to.map((value,i)=>value-from[i]);
+    if(gains.some(v=>v<0))return null;
+    const total=offset=>gains.slice(offset,offset+4).reduce((sum,n)=>sum+n,0);
+    const mine=total(1),theirs=total(5);
+    if(Math.abs(mine-theirs)<150||Math.max(mine,theirs)<1.2*Math.min(mine,theirs))return null;
+    return {index:mine>theirs?0:1,kind:'income',reason:T('edge.income',{mine:num(mine),theirs:num(theirs)})};
+  }
+
+  function pressureEdge(a,other,now){
+    const view=a.map_view;
+    if(!view?.command_activity?.length)return null;
+    const from=Math.max(0,now-180);
+    const base=endgame?.basePressure?.(a,other,from,now);
+    const orders=base?.counts;
+    const activity=view.command_activity.filter(e=>e.seconds>=from&&e.seconds<=now);
+    let field=fieldControl?.summarize({...view,command_activity:activity},now);
+    const sparse=field&&field.total<30&&now>=300&&!orders?.some(n=>n>=2);
+    if(sparse){
+      const longer=view.command_activity.filter(e=>e.seconds>=now-300&&e.seconds<=now);
+      field=fieldControl.summarize({...view,command_activity:longer},now);
+    }
+    const {away=0,home=0,middle=0}=field?.seconds||{};
+    const minutes=sparse?5:3;
+    // A longer lookback can describe earlier pressure, but not who leads now.
+    const threshold=sparse?70:40;
+    const concentrated=field&&Math.max(home,away)>=threshold&&Math.max(home,away)>=field.total*0.7;
+    const contact=concentrated?(away>home?0:1):null;
+    const contactReason=()=>T('edge.contact'+sideKey(contact),
+      {minutes,part:Math.round(Math.max(home,away)),total:Math.round(field.total)});
+    if(orders&&Math.max(...orders)>=2){
+      const [mine,theirs]=orders;
+      const index=mine>theirs?0:1;
+      const conflict=contact!=null&&contact!==index;
+      const disputed=conflict||Math.min(mine,theirs)*2>=Math.max(mine,theirs);
+      const reason=T('edge.targets',{mine,theirs});
+      if(disputed)return {index:null,kind:'pressure',reason:reason+(conflict?' '+contactReason():'')};
+      if(base.economic[index])return {index,kind:'economic',reason:reason+' '+T('edge.risk'+sideKey(index))};
+      return {index,kind:'pressure',reason};
+    }
+    if(field&&middle>=threshold&&middle>=field.total*0.7&&!orders?.some(n=>n>0)){
+      return {index:null,kind:'central',reason:T('edge.center',{minutes,part:Math.round(middle),total:Math.round(field.total)})};
+    }
+    if(contact==null||(!sparse&&orders?.[1-contact]))return null;
+    return {index:contact,kind:sparse?'earlier':'initiative',reason:contactReason()};
+  }
+
+  function forwardSiege(a,other,now){
+    const bases=['mine','theirs'].map(side=>a.map_view?.initial_buildings?.filter(b=>b.side===side&&b.label==='Town Center'));
+    if(bases.some(rows=>rows?.length!==1))return null;
+    const forward=[a.metrics,other.metrics].map((metrics,i)=>builds(metrics,now-180,now,name=>name==='Siege Workshop')
+      .some(b=>distance(b,bases[1-i][0])+8<distance(b,bases[i][0])));
+    if(forward[0]===forward[1])return null;
+    const index=forward[0]?0:1;
+    return {index,reason:T('edge.forward'+sideKey(index))};
+  }
+
+  // When the age gap is the only clear edge, explain how the other player
+  // is using that time. Construction and research orders can still be cancelled.
+  function ageContext(metrics,ages,index,now){
+    const behind=1-index,leader=ages[index],trailer=ages[behind];
+    if(leader.index!==3||trailer.index!==2)return null;
+    const side=sideKey(index);
+    if(trailer.clicking?.age===leader.age){
+      return {title:T('edge.closing'+side),reason:T('edge.click'+side,{time:clock(Math.round(trailer.clicking.seconds))})};
+    }
+    const upgrading=timeline(metrics[behind]).some(e=>e.kind==='RESEARCH'&&e.seconds>=leader.since&&
+      e.seconds>now-180&&e.seconds<=now&&['Elite Skirmisher','Cavalier','Hussar','Paladin','Onager'].includes(e.label));
+    if(upgrading)return {title:T('edge.response'+side),reason:T('edge.tech'+side)};
+    const sites=metrics.map(m=>new Set(builds(m,0,now,name=>name==='Town Center')
+      .filter(e=>finite(e.x)&&finite(e.y)).map(e=>[e.x,e.y].join(','))).size);
+    if(sites[behind]-sites[index]>=2){
+      return {title:T('edge.expand'+side),reason:T('edge.towns'+side,{n:sites[behind]-sites[index]})};
+    }
+    return null;
+  }
+
+  function advantageAt(a,seconds){
+    const other=a?.opponents?.length===1?a.opponents[0]:null;
+    const unknown={side:'unknown',title:T('edge.unknown'),reason:T('edge.sparse')};
+    if(!a?.metrics||!other?.metrics||!finite(seconds)||seconds<0||
+       a.metrics.recording_restored||other.metrics.recording_restored)return unknown;
+    const end=a.replay_end?.gg_seconds??a.replay_end?.resign_seconds??a.duration_game_seconds;
+    const now=finite(end)?Math.min(seconds,end):seconds;
+    const ages=[a.metrics,other.metrics].map(s=>ageAt(s,now));
+    const [me,them]=ages;
+    const pressure=pressureEdge(a,other,now);
+    const c=a.battle_evidence?.conversion;
+    if(c&&['mine','theirs'].includes(c.side)&&finite(c.first_seconds)&&now>=c.first_seconds&&now-c.first_seconds<=90){
+      const count=finite(c.last_seconds)&&now>=c.last_seconds?c.count:c.first_count;
+      if(finite(count)&&count>=2){
+        const index=c.side==='mine'?0:1;
+        const defending=pressure?.index===1-index&&pressure.kind!=='earlier';
+        const title=T('edge.'+(defending?'defense':'conversion')+sideKey(index));
+        const reason=T('edge.transfer'+sideKey(index),{count});
+        return {side:c.side,title,reason:defending?pressure.reason+' '+reason:reason};
+      }
+    }
+    const edges=[];
+    if(me.index!==them.index&&me.index>0&&them.index>0){
+      const index=me.index>them.index?0:1;
+      const elapsed=Math.round(now-ages[index].since);
+      const m=Math.floor(elapsed/60),s=elapsed%60;
+      const advantage=elapsed>=60?T('edge.window',{time:T(s?'verdict.gapMS':'verdict.gapM',{m,s})}):'';
+      edges.push({index,kind:'age',reason:T('edge.ages',{mine:TERM(me.age),theirs:TERM(them.age)})+advantage});
+    }
+    const income=incomeEdge(a.engine_income,now);
+    if(income)edges.push(income);
+    if(pressure&&!['central','earlier'].includes(pressure.kind))edges.push(pressure);
+    if(edges.length){
+      const first=edges[0];
+      const counter=edges.find(e=>e.index!==null&&e.index!==first.index);
+      const reason=edges.map(e=>e.reason).join(' ');
+      if(counter){
+        const labels=[first,counter].map(e=>T('edge.'+e.kind+sideKey(e.index)));
+        return {side:'mixed',title:labels.join(' · '),reason};
+      }
+      if(first.index===null)return {side:'mixed',title:T('edge.both'),reason};
+      const kind=edges.filter(e=>e.index!==null).length>1?'ahead':first.kind;
+      const side=first.index===0?'mine':'theirs';
+      const context=kind==='age'&&ageContext([a.metrics,other.metrics],ages,first.index,now);
+      if(context)return {side,title:context.title,reason:reason+' '+context.reason};
+      return {side,title:T('edge.'+kind+sideKey(first.index)),reason};
+    }
+    const prep=forwardSiege(a,other,now);
+    if(prep)return {side:prep.index===0?'mine':'theirs',title:T('edge.siege'+sideKey(prep.index)),reason:prep.reason};
+    if(me.index===them.index&&me.index>0&&now-Math.max(me.since,them.since)<=120&&Math.abs(me.since-them.since)>=60){
+      const index=me.since<them.since?0:1;
+      return {side:'mixed',title:T('edge.caught'+sideKey(index)),reason:T('edge.sameAge',{age:TERM(me.age)})};
+    }
+    if(pressure?.kind==='central')return {side:'mixed',title:T('edge.centerTitle'),reason:pressure.reason};
+    if(pressure?.kind==='earlier')return {side:'mixed',title:T('edge.earlier'+sideKey(pressure.index)),reason:pressure.reason};
+    if(me.index===them.index&&me.index>0){
+      return {...unknown,reason:T('edge.level',{age:TERM(me.age)})};
+    }
+    return unknown;
+  }
+
+  function advantageHtml(edge){
+    if(!edge)return '';
+    return `<div class="position-edge edge-${edge.side}"><strong>${esc(edge.title)}</strong><span>${esc(edge.reason)}</span></div>`;
+  }
+
   function at(analysis,seconds){
     const other=analysis?.opponents?.length===1?analysis.opponents[0]:null;
     if(!analysis||!other)return null;
@@ -114,6 +267,9 @@
     const front=lead&&targets.length?targets.filter(b=>finite(b.x)).map(b=>({b,d:distance(b,lead)})).sort((a,b)=>a.d-b.d)[0]:null;
     const state={seconds:now,duration:analysis.duration_game_seconds,ages,resources,made,army,buildings,siege,market,stoneSold,pressing,front,
       farms:builds(theirs,now-300,now,label=>label==='Farm').length,restored:!!(mine.recording_restored||theirs.recording_restored),hasMap:!!activity};
+    // The scrubber displays full seconds. Include events stamped within that second,
+    // consistent with the stockpile and selected-group readout above.
+    state.edge=advantageAt(analysis,Number.isInteger(now)?now+0.999:now);
     state.options=options(state);
     state.priority=priority(state);
     state.after=after(analysis,state,targets);
@@ -266,7 +422,7 @@
     const s=state,p=s.priority;
     const head=T(p?'moment.priority.'+p.why:'moment.noPriority');
     const ages=T('moment.stateAges',{a:esc(TERM(s.ages[0].age)),b:esc(TERM(s.ages[1].age))});
-    return `<div class="moment-state" data-moment-seconds="${Math.round(s.seconds)}"><details data-moment-details="state"><summary><strong>${T('moment.stateTitle',{t:clock(s.seconds)})}</strong> <span>${ages}</span></summary><div class="moment-sides">${sideCell(s,0,name)}${sideCell(s,1,name)}</div>`
+    return `${advantageHtml(s.edge)}<div class="moment-state" data-moment-seconds="${Math.round(s.seconds)}"><details data-moment-details="state"><summary><strong>${T('moment.stateTitle',{t:clock(s.seconds)})}</strong> <span>${ages}</span></summary><div class="moment-sides">${sideCell(s,0,name)}${sideCell(s,1,name)}</div>`
       +`<p class="moment-basis">${T('moment.basis')}</p></details></div>`
       +`<div class="moment-options"><h4>${T('moment.optionsTitle')}</h4><p class="moment-priority${p?'':' none'}">${head}</p><div class="moment-option-list">${s.options.map(o=>optionCard(s,o,name)).join('')}</div></div>`
       +`<div class="moment-after"><h4>${T('moment.afterTitle')} <span class="moment-tag">${T('moment.afterTag')}</span></h4>${afterSummary(s.after,name)}</div>`;
@@ -293,6 +449,6 @@
     if(!m)return null;
     return m[2]===undefined?Number(m[1])*(Number(m[1])>180?1:60):Number(m[1])*60+Number(m[2]);
   }
-  const api={at,body,section,initial,parseTime,ageAt,resourcesAt,clock};
+  const api={at,body,section,initial,parseTime,ageAt,resourcesAt,clock,advantageAt,advantageHtml};
   if(typeof module==='object'&&module.exports)module.exports=api;else global.SSAPOMoment=api;
 })(typeof window==='undefined'?globalThis:window);

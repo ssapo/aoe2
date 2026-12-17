@@ -16,7 +16,7 @@
    const key=coord(row);
    if(!key||!sides.includes(side)||!Number.isFinite(row.seconds))return;
    if(!spots.has(key))spots.set(key,[]);
-   spots.get(key).push({key,label:labelOf(row.label),side,built:row.seconds,initial:row.initial===true,times:new Set(),last:null});
+   spots.get(key).push({key,label:labelOf(row.label),side,built:row.seconds,initial:row.initial===true,times:new Map(),last:null});
   }
   for(const row of view.initial_buildings||[])record(row,row.side);
   for(const [side,metrics] of [['mine',analysis.metrics],['theirs',opponent.metrics]]){
@@ -35,7 +35,10 @@
     if(site.built<order.seconds&&(!target||target.built<=site.built))target=site;
    }
    if(!target||target.side===order.side||(!defense.has(target.label)&&!economy.has(target.label)))continue;
-   target.times.add(Math.floor(order.seconds));
+   // Collapse clicks in one second, but keep the instant of the first
+   // order so a comparison at that point includes the order itself.
+   const second=Math.floor(order.seconds);
+   target.times.set(second,Math.min(target.times.get(second)??Infinity,order.seconds));
    target.first=Math.min(target.first??Infinity,order.seconds);
    target.last=Math.max(target.last??0,order.seconds);
    used.add(target);
@@ -128,7 +131,7 @@
   const events={mine:[],theirs:[]};
   for(const site of targets(a,other,end,0)){
    const side=site.side==='mine'?'theirs':'mine';
-   for(const seconds of site.times){
+   for(const seconds of site.times.values()){
     if(seconds<end)events[side].push({side,seconds,key:site.key,label:site.label,economic:economy.has(site.label)});
    }
   }
@@ -171,6 +174,35 @@
   return candidates.sort((a,b)=>b.breadth-a.breadth||b.to.seconds-a.to.seconds)[0]||null;
  }
 
- const api={pressure,forwardOrders,campaign};
+ // Count separated orders near each defender's own base. A forward castle
+ // outside that base must not turn the attacker into the defender.
+ function basePressure(a,other,from,until){
+  const view=a.map_view;
+  if(!view?.order_targets_recorded)return null;
+  const homes=sides.map(side=>(view.initial_buildings||[]).filter(b=>b.side===side&&b.label==='Town Center'));
+  if(homes.some(home=>home.length!==1))return null;
+  const times=[[],[]],economic=[false,false];
+  for(const site of targets(a,other,until,from)){
+   const index=sides.indexOf(site.side);
+   const [x,y]=site.key.split(',').map(Number);
+   const distance=home=>Math.hypot(x-home.x,y-home.y);
+   const near=distance(homes[index][0]),far=distance(homes[1-index][0]);
+   if(near>30||near+8>=far||!Number.isFinite(near+far))continue;
+   times[1-index].push(...site.times.values());
+   if(economy.has(site.label)&&site.last>=until-45)economic[1-index]=true;
+  }
+  const counts=times.map(list=>{
+   let last=-Infinity,count=0;
+   for(const t of list.sort((a,b)=>a-b)){
+    if(t-last<30)continue;
+    last=t;
+    count++;
+   }
+   return count;
+  });
+  return {counts,economic};
+ }
+
+ const api={pressure,forwardOrders,campaign,basePressure};
  if(typeof module==='object'&&module.exports)module.exports=api;else root.SSAPOEndgame=api;
 })(typeof window==='undefined'?globalThis:window);

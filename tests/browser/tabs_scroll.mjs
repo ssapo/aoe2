@@ -133,7 +133,13 @@ try{
     // a sparse profile: a match without analysis and the oldest analysed one must show the same sections too
     await page.goto(base+'?profile=199325');
     await page.waitForSelector('button.match[data-match]',{timeout:20000});
-    const sparse=await page.$$eval('button.match[data-match]',b=>[b.find(x=>/분석 대기|받지 못했어요|분석하지 못했어요/.test(x.textContent)),b.find(x=>x.textContent.includes('분석 완료'))].filter(Boolean).map(x=>x.dataset.match));
+    // New games can fill the first page while the analysis queue catches up.
+    const findExamples=()=>page.$$eval('button.match[data-match]',b=>[b.find(x=>/분석 대기|받지 못했어요|분석하지 못했어요/.test(x.textContent)),b.find(x=>x.textContent.includes('분석 완료'))].filter(Boolean).map(x=>x.dataset.match));
+    let sparse=await findExamples();
+    while(sparse.length<2&&await page.isVisible('#load-more')){
+      await page.click('#load-more');
+      sparse=await findExamples();
+    }
     for(const id of sparse){
       await page.click(`button.match[data-match="${id}"]`);
       await page.waitForSelector('#match-dialog .review-tabs',{timeout:15000});

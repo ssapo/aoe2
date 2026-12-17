@@ -22,6 +22,104 @@ function sample(){
         {x:46,y:62,seconds:1837,side:'mine',kind:'ORDER',selected_count:10,group:3},{x:56,y:49,seconds:1860,side:'mine',kind:'ORDER',selected_count:2,group:2}]}};
 }
 
+
+test('age, initiative and verified income are compared without the final result',()=>{
+  const a=sample();
+  const first=M.advantageAt(a,1805);
+  assert.equal(first.side,'mine');
+  assert.match(first.title,/시대 우위/);
+  a.state_curve.points[1][2]=90000;
+  a.opponents[0].metrics.full_timeline.push({seconds:1750,kind:'QUEUE',label:'Knight',amount:200});
+  assert.deepEqual(M.advantageAt(a,1805),first);
+  a.engine_income={verified_until_seconds:1805,points:[
+    [1620,200,100,200,0,100,100,100,100],
+    [1800,600,200,300,0,1000,200,200,200],
+    [1810,9000,200,300,0,1000,200,200,200],
+  ]};
+  const mixed=M.advantageAt(a,1805);
+  assert.equal(mixed.side,'mixed');
+  assert.match(mixed.reason,/600.*1,200/);
+  a.engine_income.verified_until_seconds=1804;
+  assert.deepEqual(M.advantageAt(a,1805),first);
+  a.metrics.recording_restored=true;
+  assert.equal(M.advantageAt(a,1805).side,'unknown');
+});
+
+test('a lead is interpreted through expansion, research and age clicks only as they happen',()=>{
+  const a=sample(),them=a.opponents[0].metrics;
+  them.full_timeline.push(...tl([[1450,'BUILD','Town Center',null,100,25],
+    [1500,'BUILD','Town Center',null,109,48],[1650,'RESEARCH','Elite Skirmisher']]));
+  them.age_checkpoints.왕정.command_seconds=1800;
+  assert.match(M.advantageAt(a,1499).title,/시대 우위/);
+  assert.match(M.advantageAt(a,1500).reason,/건설을 2곳 더/);
+  assert.match(M.advantageAt(a,1650).title,/상대는 병력 강화 준비/);
+  assert.match(M.advantageAt(a,1800).reason,/상대도 30:00에/);
+  assert.match(M.advantageAt(a,2300).title,/따라잡음/);
+  [a.metrics,a.opponents[0].metrics]=[a.opponents[0].metrics,a.metrics];
+  assert.match(M.advantageAt(a,1500).title,/상대가 왕정/);
+  assert.match(M.advantageAt(a,1800).reason,/나도 30:00에/);
+});
+
+test('direct orders are compared near the defending base and repeated clicks count once',()=>{
+  const a=sample();
+  const view=a.map_view;
+  view.order_targets_recorded=true;
+  for(const b of view.initial_buildings)b.seconds=0;
+  a.opponents[0].metrics.age_checkpoints.성주.reached_seconds=900;
+  const order=(side,seconds,x,y)=>({kind:'ORDER',side,seconds,x,y});
+  view.command_activity=[order('mine',990,100,30),order('mine',991,100,30),
+    order('mine',1025,100,30),order('theirs',1026,35,98),order('mine',1100,100,30)];
+  assert.equal(M.advantageAt(a,1120).side,'mine');
+  assert.match(M.advantageAt(a,1120).reason,/나 3회, 상대 1회/);
+  view.command_activity.push(order('theirs',1121,35,98));
+  assert.equal(M.advantageAt(a,1120).side,'mine');
+  assert.equal(M.advantageAt(a,1122).side,'mixed');
+  view.order_targets_recorded=false;
+  assert.equal(M.advantageAt(a,1122).side,'unknown');
+});
+
+test('a phase includes the exact economic target order, without rounding it down to the previous instant',()=>{
+  const a=sample(),view=a.map_view;
+  const V=require('../site/verdict.js');
+  view.order_targets_recorded=true;
+  for(const b of view.initial_buildings)b.seconds=0;
+  view.initial_buildings.push({side:'theirs',label:'Gate',seconds:0,x:92,y:33});
+  view.command_activity=[[1410,92,33],[1510,92,33],[1590.46,100,30]].map(([seconds,x,y])=>({kind:'ORDER',side:'mine',seconds,x,y}));
+  a.duration_game_seconds=1800;
+  a.metrics.age_checkpoints.왕정.reached_seconds=1750;
+  a.replay_end={resign_seconds:1800,side:'theirs'};
+  const last=V.of({result:'win',analysis_status:'complete',analysis:a}).flow.phases.at(-1);
+  assert.equal(last.seconds,1590.46);
+  assert.doesNotMatch(M.advantageAt(a,1590).title,/경제까지/);
+  assert.match(M.advantageAt(a,last.seconds).title,/경제까지/);
+});
+
+test('conversions show the first observed count and never borrow later control changes',()=>{
+  const a=sample();
+  a.battle_evidence={conversion:{side:'mine',first_seconds:1232.26,last_seconds:1284.46,first_count:3,count:4}};
+  assert.equal(M.advantageAt(a,1232).side,'unknown');
+  assert.match(M.advantageAt(a,1232.26).reason,/3기/);
+  assert.match(M.advantageAt(a,1284.45).reason,/3기/);
+  assert.match(M.advantageAt(a,1284.46).reason,/4기/);
+  a.replay_end={gg_seconds:1270,resign_seconds:1290};
+  assert.match(M.advantageAt(a,1290).reason,/3기/);
+});
+
+test('territorial pressure needs sustained two-sided activity and changes with the selected time',()=>{
+  const a=sample();
+  const view=a.map_view;
+  view.size=144;
+  const pair=(t,x,y)=>['mine','theirs'].map(side=>({kind:'MOVE',side,seconds:t,x,y}));
+  view.command_activity=[900,910,920,930,940,950,960,970,980].flatMap(t=>pair(t,35,98));
+  const before=M.advantageAt(a,1120);
+  assert.equal(before.side,'theirs');
+  view.command_activity.push(...Array.from({length:50},()=>pair(1125,100,30)).flat());
+  assert.deepEqual(M.advantageAt(a,1120),before);
+  assert.equal(M.advantageAt(a,1190).side,'mixed');
+  for(const t of [1195,1205,1215,1225,1235])view.command_activity.push(...pair(t,100,30));
+  assert.equal(M.advantageAt(a,1250).side,'mine');
+});
+
 test('the state holds only what was recorded up to the chosen time',()=>{
   const s=M.at(sample(),1805);
   assert.deepEqual([s.ages[0].age,s.ages[1].age],['왕정','성주']);

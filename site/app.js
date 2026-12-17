@@ -521,23 +521,31 @@
     const at=Math.round(seconds),label=fmtTime(at);
     return `<button type="button" class="verdict-time" data-moment-seek="${at}" aria-label="${esc(t('verdict.cardOpenTime',{time:label}))}">${label}</button>`;
   }
-  function castleVerdict(e){
+  function edgeAt(analysis,seconds){
+    const moments=window.SSAPOMoment;
+    if(!moments||!Number.isFinite(seconds))return '';
+    return moments.advantageHtml(moments.advantageAt(analysis,seconds));
+  }
+  function castleVerdict(e,analysis){
     const imperial=t(e.mineAttacks?'verdict.cardImperialMine':'verdict.cardImperialTheirs');
     const response=t(e.mineAttacks?'verdict.cardResponseMine':'verdict.cardResponseTheirs');
-    return `<p class="verdict-summary">${t(e.mineAttacks?'verdict.cardLeadMine':'verdict.cardLeadTheirs')}</p>
+    return `<p class="verdict-summary">${esc(t(e.mineAttacks?'verdict.cardLeadMine':'verdict.cardLeadTheirs',{gap:e.lead,span:e.span}))}</p>
       <ol class="verdict-flow">
         <li class="verdict-phase">
           <h4>${imperial}</h4>
-          <div class="verdict-time-row">${verdictTime(e.imperial)}<span>${esc(t('verdict.cardAdvantage',{gap:e.lead}))}</span></div>
-        </li>
-        <li class="verdict-phase verdict-phase-focus">
-          <h4>${t('verdict.cardCastle')}</h4>
-          <div class="verdict-time-row">${verdictTime(e.first)}<span aria-hidden="true">→</span>${verdictTime(e.last)}</div>
-          <p>${t('verdict.cardWindow')} <b class="verdict-span">${esc(e.span)}</b></p>
+          <div class="verdict-time-row">${verdictTime(e.imperial)}</div>
+          <div class="verdict-time-row">${verdictTime(e.first)}<span>${t('verdict.cardFirstTarget')}</span></div>
+          ${edgeAt(analysis,e.imperial)}
         </li>
         <li class="verdict-phase">
           <h4>${response}</h4>
           ${e.response.map(r=>`<div class="verdict-time-row">${verdictTime(r.seconds)}<span>${esc(t('verdict.cardResearch',{unit:r.unit}))}</span></div>`).join('')}
+          ${edgeAt(analysis,e.response.at(-1).seconds)}
+        </li>
+        <li class="verdict-phase verdict-phase-focus">
+          <h4>${t('verdict.cardCastle')}</h4>
+          <div class="verdict-time-row">${verdictTime(e.last)}<span>${t('verdict.cardWindow')}</span></div>
+          ${edgeAt(analysis,e.last)}
         </li>
       </ol><small>${t('verdict.cardTimeHint')}</small>`;
   }
@@ -564,11 +572,12 @@
     const production=info.mine!=null&&info.theirs!=null&&info.mine+info.theirs>0?`<p>${esc(info.counts.text)}</p>`:'';
     return `<div class="verdict-raids"><ul>${rows}</ul>${production}</div>`;
   }
-  function matchFlowHtml(flow){
+  function matchFlowHtml(flow,analysis){
     const phases=flow.phases.map(phase=>{
       const until=Number.isFinite(phase.until)?`<span>–</span>${verdictTime(phase.until)}`:'';
       return `<li class="verdict-phase">
         <div class="verdict-time-row">${verdictTime(phase.seconds)}${until}</div>
+        ${edgeAt(analysis,phase.until??phase.seconds)}
         <p>${esc(phase.text)}</p>
       </li>`;
     });
@@ -583,12 +592,17 @@
     const observation=v.kind==='none'?'':`<span class="verdict-label">${t(heading)}</span>`;
     const headline=v.title||v.evidence?.title||v.short;
     const battle=v.battle?.map(row=>`<li>${Number.isFinite(row.seconds)?verdictTime(row.seconds)+' ':''}${esc(row.text)}</li>`).join('');
-    const details=battle?`${v.summary?`<p class="verdict-summary">${esc(v.summary)}</p>`:''}<ul class="verdict-battle">${battle}</ul>`:v.evidence?castleVerdict(v.evidence):
+    const details=battle?`${v.summary?`<p class="verdict-summary">${esc(v.summary)}</p>`:''}<ul class="verdict-battle">${battle}</ul>`:v.evidence?castleVerdict(v.evidence,m.analysis):
       `${v.text!==v.short?`<p class="verdict-summary">${esc(v.text)}</p>`:''}${v.kind!=='none'?`<small>${t('verdict.note')}</small>`:''}`;
-    const content=v.flow?`${matchFlowHtml(v.flow)}<details><summary>${t('flow.evidence')}</summary>${details}</details>`:details;
+    const end=m.analysis?.replay_end?.gg_seconds??m.analysis?.replay_end?.resign_seconds??m.analysis?.duration_game_seconds;
+    const at=v.battle?.find(row=>Number.isFinite(row.seconds)&&row.seconds<end)?.seconds??end;
+    const comparison=v.battle&&!v.flow&&Number.isFinite(at)?
+      `<div class="verdict-position">${verdictTime(at)}${edgeAt(m.analysis,at)}</div>`:'';
+    const content=v.flow?`${matchFlowHtml(v.flow,m.analysis)}<details><summary>${t('flow.evidence')}</summary>${details}</details>`:comparison+details;
+    const method=v.kind==='none'?'':`<details class="edge-method"><summary>${t('edge.method')}</summary><p>${t('edge.limit')}</p></details>`;
     return `<section class="verdict-card verdict-${v.tone}" data-section="verdict" aria-labelledby="verdict-heading">
       <div class="verdict-meta"><span class="verdict-label">${t('verdict.cardLabel')}</span>${observation}<span class="verdict-outcome verdict-outcome-${outcome}">${t('result.'+outcome)}</span></div>
-      <h3 id="verdict-heading">${esc(headline)}</h3>${content}<details><summary>${t('verdict.raidsLabel')}</summary>${raidDetails(m)}</details>
+      <h3 id="verdict-heading">${esc(headline)}</h3>${content}<details><summary>${t('verdict.raidsLabel')}</summary>${raidDetails(m)}</details>${method}
     </section>`;
   }
   function openSettings() {

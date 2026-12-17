@@ -121,9 +121,11 @@ test('castle verdict displays each piece of evidence with its own seek time',asy
   const html=ctx.__app.workspaceHtml(m);
   const card=html.match(/data-section="verdict"[\s\S]*?<\/section>/)?.[0]||'';
   assert.match(card,/<h3 id="verdict-heading">중앙 성 공략 지연<\/h3>/);
-  assert.match(card,/내 왕정 도달[\s\S]*23:22[\s\S]*15분 6초 선행/);
-  assert.match(card,/같은 성 공략[\s\S]*data-moment-seek="1652"[^>]*>27:32<\/button>[\s\S]*data-moment-seek="2130"[^>]*>35:30<\/button>/);
-  assert.match(card,/지시 간격 <b class="verdict-span">7분 58초<\/b>/);
+  assert.match(card,/왕정에 15분 6초 먼저 도달[\s\S]*같은 성을 처음 겨냥하고 7분 58초 뒤/);
+  assert.match(card,/내 왕정 도달[\s\S]*23:22[\s\S]*data-moment-seek="1652"[^>]*>27:32<\/button>/);
+  assert.match(card,/같은 성을 다시 겨냥[\s\S]*data-moment-seek="2130"[^>]*>35:30<\/button>/);
+  assert.match(card,/내가 왕정으로 먼저 밀 기회[\s\S]*상대는 병력 강화 준비[\s\S]*내 왕정 우위를 살릴 시간이 줄어듦/);
+  assert.equal((card.match(/class="position-edge /g)||[]).length,3);
   assert.match(card,/공략 중 상대 대응[\s\S]*34:23[\s\S]*정예 척후병 연구 지시[\s\S]*34:43[\s\S]*고급 기병 연구 지시/);
 });
 
